@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Data (recorded sessions - large, not for version control)
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Models (large, generated)
+models/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+
+# Documentation (separate folder)
+docs/
