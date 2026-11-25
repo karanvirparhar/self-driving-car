@@ -1,5 +1,6 @@
-"""Configuration loader - simple namespace objects."""
+"""Configuration loader - simple namespace objects with local override support."""
 import yaml
+from pathlib import Path
 
 
 class _Namespace:
@@ -10,17 +11,42 @@ class _Namespace:
                 setattr(self, k, _Namespace(**v))
             else:
                 setattr(self, k, v)
-    
+
     def __repr__(self):
         attrs = ", ".join(f"{k}={v!r}" for k, v in self.__dict__.items())
         return f"Namespace({attrs})"
 
 
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge override into base."""
+    result = base.copy()
+    for k, v in override.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
 def load_config(path: str = "config.yaml") -> _Namespace:
-    """Load config.yaml and return nested namespace for attribute access."""
-    with open(path) as f:
-        raw = yaml.safe_load(f)
-    return _Namespace(**raw)
+    """Load config.yaml and optional config.local.yaml, merge them, return namespace.
+    
+    config.local.yaml overrides config.yaml (for per-car calibration).
+    """
+    base_path = Path(path)
+    local_path = base_path.with_name("config.local.yaml")
+    
+    # Load base config
+    with open(base_path) as f:
+        base = yaml.safe_load(f) or {}
+    
+    # Load and merge local config if exists
+    if local_path.exists():
+        with open(local_path) as f:
+            local = yaml.safe_load(f) or {}
+        base = _deep_merge(base, local)
+    
+    return _Namespace(**base)
 
 
 # Global instance for convenience

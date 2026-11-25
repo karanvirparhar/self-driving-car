@@ -23,3 +23,6 @@ env/
 
 # Documentation (separate folder)
 docs/
+
+# Local config (per-car calibration, not committed)
+config.local.yaml

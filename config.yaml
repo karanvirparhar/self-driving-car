@@ -21,3 +21,20 @@ safety:
   max_throttle: 0.15
   command_timeout_s: 0.35
   max_steering: 0.65
+
+car:
+  # PWM calibration (run tools/calibrate_pwm.py to find your values)
+  # These are defaults - override in config.local.yaml for your specific car
+  steering_channel: "P0"
+  steering_center_pwm: 380
+  steering_left_pwm: 280
+  steering_right_pwm: 480
+
+  throttle_channel: "P1"
+  throttle_neutral_pwm: 380
+  throttle_forward_max_pwm: 450
+  throttle_reverse_max_pwm: 310
+
+  # Safety limits (also used by drive.py)
+  max_steering: 0.65
+  max_throttle: 0.15

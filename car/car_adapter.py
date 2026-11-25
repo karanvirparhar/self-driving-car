@@ -5,10 +5,11 @@ Hardware: Any car with PCA9685 servo driver on I2C (address 0x40)
 - Steering servo: PWM channel 0 (P0)
 - ESC/motor: PWM channel 1 (P1)
 
-Calibration: Run the test scripts in PI_SETUP.md to find your values,
-then update the constants below.
+Calibration: Run `python -m tools.calibrate_pwm` to find your values.
+Values are saved to config.local.yaml and loaded from config.
 """
 from .interface import CarInterface
+from config import load_config
 
 
 class CarAdapter(CarInterface):
@@ -17,26 +18,31 @@ class CarAdapter(CarInterface):
     
     Steering: -1.0 = full left, 0.0 = center, +1.0 = full right
     Throttle: -1.0 = full reverse, 0.0 = stopped, +1.0 = full forward
+    
+    All calibration values loaded from config (config.yaml + config.local.yaml).
     """
 
-    # === CALIBRATION CONSTANTS — UPDATE THESE FOR YOUR CAR ===
-    # Steering servo (PWM channel 0)
-    STEERING_CHANNEL = "P0"
-    STEERING_CENTER_PWM = 380      # PWM pulse width for straight ahead
-    STEERING_LEFT_PWM = 280        # PWM pulse width for full left lock
-    STEERING_RIGHT_PWM = 480       # PWM pulse width for full right lock
-
-    # Throttle/ESC (PWM channel 1)
-    THROTTLE_CHANNEL = "P1"
-    THROTTLE_NEUTRAL_PWM = 380     # PWM pulse width for stopped
-    THROTTLE_FORWARD_MAX_PWM = 450 # PWM pulse width for max forward
-    THROTTLE_REVERSE_MAX_PWM = 310 # PWM pulse width for max reverse
-
-    # Safety limits (also enforced in config.yaml)
-    MAX_STEERING = 0.65            # Limit steering to ±65% of range
-    MAX_THROTTLE = 0.15            # Limit throttle to 15% of range
-
     def __init__(self):
+        # Load calibration from config
+        cfg = load_config()
+        car_cfg = cfg.car
+        
+        # Steering config
+        self.STEERING_CHANNEL = car_cfg.steering_channel
+        self.STEERING_CENTER_PWM = car_cfg.steering_center_pwm
+        self.STEERING_LEFT_PWM = car_cfg.steering_left_pwm
+        self.STEERING_RIGHT_PWM = car_cfg.steering_right_pwm
+        
+        # Throttle config
+        self.THROTTLE_CHANNEL = car_cfg.throttle_channel
+        self.THROTTLE_NEUTRAL_PWM = car_cfg.throttle_neutral_pwm
+        self.THROTTLE_FORWARD_MAX_PWM = car_cfg.throttle_forward_max_pwm
+        self.THROTTLE_REVERSE_MAX_PWM = car_cfg.throttle_reverse_max_pwm
+        
+        # Safety limits
+        self.MAX_STEERING = car_cfg.max_steering
+        self.MAX_THROTTLE = car_cfg.max_throttle
+
         # Import hardware library here (not at module level)
         try:
             from robot_hat import PWM
