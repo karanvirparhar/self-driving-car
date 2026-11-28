@@ -1,6 +1,10 @@
 """Visualize model predictions on a recorded session."""
-import sys, csv
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import csv
 import torch
 from PIL import Image
 import torchvision.transforms as T

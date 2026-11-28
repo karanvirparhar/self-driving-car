@@ -1,7 +1,11 @@
 """Record driving sessions with gamepad control."""
-import sys, csv
-from datetime import datetime
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import csv
+from datetime import datetime
 import cv2
 from PIL import Image
 

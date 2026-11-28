@@ -1,6 +1,10 @@
 """Train the driving model."""
-import sys, json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import json
 import torch
 from torch import nn
 from torch.utils.data import DataLoader

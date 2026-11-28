@@ -1,6 +1,10 @@
 """Evaluate model on validation set."""
-import sys, json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import json
 import torch
 from torch.utils.data import DataLoader
 from .dataset import DrivingDataset

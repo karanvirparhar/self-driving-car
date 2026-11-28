@@ -1,6 +1,10 @@
 """Prepare train/val split from recorded sessions (by session, not frame)."""
-import sys, csv, json, random
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import csv, json, random
 from config import load_config
 
 
