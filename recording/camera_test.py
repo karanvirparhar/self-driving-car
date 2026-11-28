@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import cv2
 from config import load_config
-from .camera import Camera
+from recording.camera import Camera
 
 
 def parse_args():
@@ -36,6 +36,8 @@ def parse_args():
         elif arg == "--index" and i + 1 < len(args):
             index = int(args[i + 1])
             i += 2
+        elif arg == "--camera":
+            i += 2  # skip camera type arg
         else:
             print(f"Unknown flag: {arg}")
             sys.exit(1)

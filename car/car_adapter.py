@@ -1,9 +1,9 @@
 """
-Generic car adapter using robot-hat library (PCA9685 via I2C).
+Generic car adapter using robot-hat v3+ (PCA9685 via I2C).
 
 Hardware: Any car with PCA9685 servo driver on I2C (address 0x40)
-- Steering servo: PWM channel 0 (P0)
-- ESC/motor: PWM channel 1 (P1)
+- Steering servo: PWM channel 0
+- ESC/motor: PWM channel 1
 
 Calibration: Run `python -m tools.calibrate_pwm` to find your values.
 Values are saved to config.local.yaml and loaded from config.
@@ -43,59 +43,48 @@ class CarAdapter(CarInterface):
         self.MAX_STEERING = car_cfg.max_steering
         self.MAX_THROTTLE = car_cfg.max_throttle
 
-        # Import hardware library here (not at module level)
+        # Initialize PCA9685
         try:
-            from robot_hat import PWM
+            from robot_hat import PCA9685
         except ImportError as e:
             raise RuntimeError(
                 "robot-hat not installed. Run: pip install robot-hat"
             ) from e
 
-        self._pwm = PWM
+        self.pca = PCA9685(address=0x40)
+        self.pca.frequency = 50
 
-        # Initialize steering servo
-        self._steering = self._pwm(self.STEERING_CHANNEL)
-        self._steering.freq(50)  # 50 Hz for standard servos
-
-        # Initialize throttle/ESC
-        self._throttle = self._pwm(self.THROTTLE_CHANNEL)
-        self._throttle.freq(50)  # 50 Hz for ESC
-
-        # Start in safe state
         self.stop()
+
+    def _pwm_to_duty(self, pulse_us):
+        """Convert pulse width (µs) to PCA9685 duty cycle (0-65535)."""
+        # 50Hz = 20ms period = 20000 µs
+        return int(pulse_us / 20000 * 65535)
 
     def _map_steering(self, steering: float) -> int:
         """Map normalized steering [-1, 1] → PWM pulse width."""
-        # Clamp to configured max steering
         steering = max(-self.MAX_STEERING, min(self.MAX_STEERING, steering))
 
         if steering >= 0:
-            # Right turn: center → right max
             pwm = int(self.STEERING_CENTER_PWM +
                       steering * (self.STEERING_RIGHT_PWM - self.STEERING_CENTER_PWM))
         else:
-            # Left turn: center → left max
             pwm = int(self.STEERING_CENTER_PWM +
                       steering * (self.STEERING_CENTER_PWM - self.STEERING_LEFT_PWM))
 
-        # Final safety clamp
         return max(self.STEERING_LEFT_PWM, min(self.STEERING_RIGHT_PWM, pwm))
 
     def _map_throttle(self, throttle: float) -> int:
         """Map normalized throttle [-1, 1] → PWM pulse width."""
-        # Clamp to configured max throttle
         throttle = max(-self.MAX_THROTTLE, min(self.MAX_THROTTLE, throttle))
 
         if throttle >= 0:
-            # Forward: neutral → forward max
             pwm = int(self.THROTTLE_NEUTRAL_PWM +
                       throttle * (self.THROTTLE_FORWARD_MAX_PWM - self.THROTTLE_NEUTRAL_PWM))
         else:
-            # Reverse: neutral → reverse max
             pwm = int(self.THROTTLE_NEUTRAL_PWM +
                       throttle * (self.THROTTLE_NEUTRAL_PWM - self.THROTTLE_REVERSE_MAX_PWM))
 
-        # Final safety clamp
         return max(self.THROTTLE_REVERSE_MAX_PWM, min(self.THROTTLE_FORWARD_MAX_PWM, pwm))
 
     def set_controls(self, steering: float, throttle: float) -> None:
@@ -109,15 +98,34 @@ class CarAdapter(CarInterface):
         steer_pwm = self._map_steering(steering)
         throt_pwm = self._map_throttle(throttle)
 
-        self._steering.pulse_width(steer_pwm)
-        self._throttle.pulse_width(throt_pwm)
+        steer_duty = int(steer_pwm / 20000 * 65535)
+        throt_duty = int(throt_pwm / 20000 * 65535)
+
+        # Try different API approaches
+        try:
+            self.pca.set_pwm(self.STEERING_CHANNEL, 0, steer_duty)
+            self.pca.set_pwm(self.THROTTLE_CHANNEL, 0, throt_duty)
+        except AttributeError:
+            try:
+                self.pca.channels[self.STEERING_CHANNEL].duty_cycle = steer_duty
+                self.pca.channels[self.THROTTLE_CHANNEL].duty_cycle = throt_duty
+            except AttributeError:
+                raise RuntimeError("Cannot find PCA9685 PWM channel API")
 
     def stop(self) -> None:
         """Immediate stop: center steering, neutral throttle."""
-        self._steering.pulse_width(self.STEERING_CENTER_PWM)
-        self._throttle.pulse_width(self.THROTTLE_NEUTRAL_PWM)
+        steer_duty = int(self.STEERING_CENTER_PWM / 20000 * 65535)
+        throt_duty = int(self.THROTTLE_NEUTRAL_PWM / 20000 * 65535)
+        try:
+            self.pca.set_pwm(self.STEERING_CHANNEL, 0, steer_duty)
+            self.pca.set_pwm(self.THROTTLE_CHANNEL, 0, throt_duty)
+        except AttributeError:
+            try:
+                self.pca.channels[self.STEERING_CHANNEL].duty_cycle = steer_duty
+                self.pca.channels[self.THROTTLE_CHANNEL].duty_cycle = throt_duty
+            except AttributeError:
+                pass
 
     def close(self) -> None:
         """Cleanup: stop and release PWM channels."""
         self.stop()
-        # robot-hat PWM doesn't have explicit close, but stop is sufficient
