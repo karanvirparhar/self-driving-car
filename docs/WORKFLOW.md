@@ -20,12 +20,25 @@ This document outlines the complete end-to-end workflow for the self-driving car
 sudo raspi-config nonint do_i2c 0
 sudo reboot
 
-# Install dependencies
-pip install robot-hat pygame pyyaml opencv-python numpy pillow matplotlib tqdm torch torchvision
+# System packages
+sudo apt update && sudo apt install -y \
+    python3-venv python3-pip \
+    python3-opencv python3-picamera2 \
+    i2c-tools python3-smbus \
+    libatlas-base-dev
+
+# Enable I2C
+sudo raspi-config nonint do_i2c 0
+sudo reboot
 
 # Clone repo
 git clone https://github.com/karanvirparhar/self-driving-car.git
 cd self-driving-car
+
+# Python environment (data collection only - no training packages)
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install --no-cache-dir -r requirements-pi.txt
 
 # Verify camera
 python -m recording.camera_test --camera picamera2
@@ -196,7 +209,12 @@ python -m training.prepare_data --val-fraction 0.2 --seed 42
 ## Phase 5: Model Training
 
 ```bash
-# On laptop (GPU recommended)
+# On laptop (GPU recommended) - install full requirements first
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --no-cache-dir -r requirements.txt
+
+# Train
 python -m training.train --epochs 50 --batch-size 32 --lr 0.001
 
 # Custom paths
@@ -360,6 +378,9 @@ python -m driving.drive --checkpoint models/best.pt --enable-motors --max-thrott
 
 | Phase | Command | Location |
 |-------|---------|----------|
+| Pi Setup (system) | `sudo apt install -y python3-venv python3-opencv python3-picamera2 i2c-tools` | Pi |
+| Pi Python Env | `pip install -r requirements-pi.txt` | Pi |
+| Laptop Python Env | `pip install -r requirements.txt` | Laptop |
 | Calibrate PWM | `python -m tools.calibrate_pwm` | Pi |
 | Test Gamepad | `python -m tools.test_gamepad` | Pi |
 | Test Gamepad + HW | `python -m tools.test_gamepad --hardware` | Pi (lifted) |
