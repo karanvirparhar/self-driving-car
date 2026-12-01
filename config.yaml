@@ -7,8 +7,16 @@ camera:
 recording:
   jpeg_quality: 90
   max_throttle: 0.15
-  steering_step: 0.08
-  throttle_step: 0.03
+gamepad:
+  # Reference custom mapping; adjust to the live axes/buttons shown by the calibration page.
+  device_index: 0
+  steering_axis: 0
+  throttle_axis: 4
+  steering_invert: false
+  throttle_invert: true
+  deadzone: 0.01
+  emergency_stop_button: 0
+  quit_button: 7
 model:
   width: 160
   height: 120
@@ -23,18 +31,22 @@ safety:
   max_steering: 0.65
 
 car:
-  # PWM calibration (run tools/calibrate_pwm.py to find your values)
-  # These are defaults - override in config.local.yaml for your specific car
-  steering_channel: "P0"
+  # Waveshare PiRacer AI Kit: steering PCA9685 at 0x40, TB6612FNG driver at 0x60.
+  # PWM values are PCA9685 counts; per-car calibration belongs in config.local.yaml.
+  steering_driver_address: 64
+  steering_channel: 0
   steering_center_pwm: 380
   steering_left_pwm: 280
   steering_right_pwm: 480
 
-  throttle_channel: "P1"
-  throttle_neutral_pwm: 380
-  throttle_forward_max_pwm: 450
-  throttle_reverse_max_pwm: 310
+  motor_driver_address: 96
+  left_motor_in1_channel: 5
+  left_motor_in2_channel: 6
+  left_motor_pwm_channel: 7
+  right_motor_in1_channel: 1
+  right_motor_in2_channel: 2
+  right_motor_pwm_channel: 0
 
-  # Safety limits (also used by drive.py)
+  # Normalized output limits (also used by drive.py).
   max_steering: 0.65
   max_throttle: 0.15

@@ -20,21 +20,30 @@ class Camera:
         self._init_backend(opencv_index)
     
     def _init_backend(self, opencv_index):
-        # Try Picamera2 first (Pi CSI camera)
+        # Use Picamera2 on Raspberry Pi when installed. Only fall back when
+        # the library is missing; a busy or misconfigured CSI camera is an error.
         if self._is_raspberry_pi():
             try:
                 from picamera2 import Picamera2
-                self._picam2 = Picamera2()
-                config = self._picam2.create_video_configuration(
-                    main={"size": (self.width, self.height), "format": "RGB888"}
-                )
-                self._picam2.configure(config)
-                self._picam2.start()
-                self._backend = "picamera2"
-                print(f"Camera: Picamera2 ({self.width}x{self.height} @ {self.fps}fps)")
-                return
-            except (ImportError, RuntimeError) as e:
-                print(f"Picamera2 unavailable ({e}), falling back to OpenCV")
+            except ImportError as e:
+                print(f"Picamera2 unavailable ({e}), trying OpenCV")
+            else:
+                try:
+                    self._picam2 = Picamera2()
+                    config = self._picam2.create_video_configuration(
+                        main={"size": (self.width, self.height), "format": "RGB888"}
+                    )
+                    self._picam2.configure(config)
+                    self._picam2.start()
+                    self._backend = "picamera2"
+                    print(f"Camera: Picamera2 ({self.width}x{self.height} @ {self.fps}fps)")
+                    return
+                except RuntimeError as e:
+                    raise RuntimeError(
+                        "Could not start the Raspberry Pi CSI camera. Another process "
+                        "may already be using it. Stop any running camera test, recorder, "
+                        "or camera preview, then try again."
+                    ) from e
         
         # Fallback: OpenCV (USB/webcam)
         self._cap = cv2.VideoCapture(opencv_index)
@@ -50,7 +59,8 @@ class Camera:
     def _is_raspberry_pi() -> bool:
         try:
             with open("/proc/cpuinfo") as f:
-                return "Raspberry Pi" in f.read() or "BCM" in f.read()
+                cpuinfo = f.read()
+                return "Raspberry Pi" in cpuinfo or "BCM" in cpuinfo
         except FileNotFoundError:
             return platform.machine().startswith("arm") or platform.machine().startswith("aarch64")
     

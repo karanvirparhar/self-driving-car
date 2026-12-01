@@ -7,6 +7,7 @@ This verifies gamepad -> normalized -> PWM -> hardware works correctly.
 Usage:
     python -m tools.test_gamepad              # Test input only (no hardware)
     python -m tools.test_gamepad --hardware   # Test with actual servos/motors (wheels lifted!)
+    python -m tools.test_gamepad --debug      # Print raw values for debugging
 """
 import sys
 from pathlib import Path
@@ -46,15 +47,15 @@ def test_gamepad_input(controller):
 
 
 def test_gamepad_with_hardware(controller):
-    """Test gamepad controlling actual servos/motors."""
+    """Test gamepad controlling PiRacer steering and DC motors."""
     from car.car_adapter import CarAdapter
     import time
 
     print("=" * 60)
     print("GAMEPAD + HARDWARE TEST (WHEELS MUST BE LIFTED!)")
     print("=" * 60)
-    print("Left stick X = steering, Triggers = throttle")
-    print("A = emergency stop, Start = quit")
+    print("Configured steering/throttle axes control the car.")
+    print("Configured emergency-stop button stops the motors; quit button exits.")
     print("WHEELS MUST BE LIFTED OFF GROUND!")
     print()
 
@@ -64,37 +65,43 @@ def test_gamepad_with_hardware(controller):
         return
 
     car = CarAdapter()
+    car_cfg = load_config().car
     print("Hardware initialized. Starting test...")
-    print("Press Start button to quit.\n")
+    print("Move gamepad controls to see values. Press Start to quit.\n")
 
     try:
         while True:
             state = controller.get_state()
             
+            # Check for quit BEFORE processing
             if state.quit:
                 print("\nQuit requested.")
                 break
             
-            # Apply config scaling (same as recording)
-            cfg = load_config()
-            rec = cfg.recording
-            steering = state.steering * rec.steering_step
-            throttle = state.throttle * rec.throttle_step
-            throttle = max(-rec.max_throttle, min(rec.max_throttle, throttle))
-            
+            raw_steering = state.steering
+            raw_throttle = state.throttle
+            steering = raw_steering
+            throttle = max(-car_cfg.max_throttle, min(car_cfg.max_throttle, raw_throttle))
+
             # Emergency stop
             if state.emergency_stop:
                 throttle = 0.0
-            
+
+            # Get PWM values that will be sent to hardware
+            steer_pwm = map_steering(steering, car_cfg)
+            motor_duty = round(abs(throttle) * 4095)
+
+            # Display debug info
+            print(f"\rRaw: steer={raw_steering:+.2f} thr={raw_throttle:+.2f} | "
+                  f"Scaled: steer={steering:+.3f} thr={throttle:+.3f} | "
+                  f"PWM counts: steer={steer_pwm} motor-duty={motor_duty} | "
+                  f"Emerg: {'YES' if state.emergency_stop else 'no'}    ", end="")
+
             # Send to hardware
             car.set_controls(steering, throttle)
-            
-            # Display
-            print(f"\rSteering: {steering:+.3f}  Throttle: {throttle:+.3f}  "
-                  f"Emergency: {'YES' if state.emergency_stop else 'no'}    ", end="")
-            
+
             time.sleep(0.05)  # 20Hz
-            
+
     except KeyboardInterrupt:
         print("\nInterrupted.")
     finally:
@@ -103,28 +110,39 @@ def test_gamepad_with_hardware(controller):
         print("\nHardware stopped.")
 
 
+def map_steering(steering, car_cfg):
+    """Map normalized steering to a PCA9685 count."""
+    steering = max(-car_cfg.max_steering, min(car_cfg.max_steering, steering))
+    position = steering / car_cfg.max_steering
+    if position >= 0:
+        pwm = int(car_cfg.steering_center_pwm +
+                  position * (car_cfg.steering_right_pwm - car_cfg.steering_center_pwm))
+    else:
+        pwm = int(car_cfg.steering_center_pwm +
+                  position * (car_cfg.steering_center_pwm - car_cfg.steering_left_pwm))
+    return max(
+        min(car_cfg.steering_left_pwm, car_cfg.steering_right_pwm),
+        min(max(car_cfg.steering_left_pwm, car_cfg.steering_right_pwm), pwm),
+    )
+
 def show_mapping():
     """Display current gamepad mapping."""
+    gamepad = load_config().gamepad
     print("=" * 60)
-    print("GAMEPAD MAPPING (Xbox-style)")
+    print("CONFIGURED GAMEPAD MAPPING")
     print("=" * 60)
-    print("""
+    print(f"""
 AXES:
-  Left Stick X (axis 0)     -> Steering (-1.0 left to +1.0 right)
-  Left Trigger (axis 2)     -> Reverse throttle (0.0 to -1.0)
-  Right Trigger (axis 5)    -> Forward throttle (0.0 to +1.0)
+  Steering (axis {gamepad.steering_axis}) -> {'inverted ' if gamepad.steering_invert else ''}steering
+  Throttle (axis {gamepad.throttle_axis}) -> {'inverted ' if gamepad.throttle_invert else ''}forward/reverse
+  Deadzone: {gamepad.deadzone}
 
 BUTTONS:
-  A (button 0)              -> Emergency stop (throttle = 0)
-  Start (button 7)          -> Quit recording/test
+  Button {gamepad.emergency_stop_button} -> Emergency stop (throttle = 0)
+  Button {gamepad.quit_button} -> Quit recording/test
 
-SCALING (from config.recording):
-  steering_step = 0.08      # Keyboard step per frame
-  throttle_step = 0.03      # Keyboard step per frame
-  max_throttle = 0.15       # Hard limit
-
-NOTE: Gamepad uses FULL -1.0 to +1.0 range, scaled by config.
-      Keyboard uses step increments.
+The configured device index is {gamepad.device_index}.
+Hardware output is limited by the car's max_steering and max_throttle settings.
 """)
 
 
@@ -135,6 +153,8 @@ def main():
                         help="Test with actual servos/motors (wheels lifted!)")
     parser.add_argument("--no-gamepad", action="store_true",
                         help="Force keyboard fallback")
+    parser.add_argument("--debug", action="store_true",
+                        help="Print raw and calculated PWM values")
     args = parser.parse_args()
 
     show_mapping()

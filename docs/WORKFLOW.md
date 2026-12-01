@@ -6,7 +6,7 @@ This document outlines the complete end-to-end workflow for the self-driving car
 
 ## Prerequisites
 
-- Raspberry Pi with Robot HAT (PCA9685) + CSI camera
+- Waveshare PiRacer AI Kit with Raspberry Pi + CSI camera
 - Battery charged (LiPo balance charged)
 - Wheels lifted (blocks under chassis) for all hardware tests
 - SSH access to Pi from laptop
@@ -49,113 +49,72 @@ python -m recording.camera_test --camera picamera2
 
 ## Phase 1: PWM Calibration (Per Car, One-time)
 
-**Goal:** Find PWM values for your specific servos/ESC.
-
 ```bash
-# On Pi - WHEELS LIFTED!
+# On the Pi
 python -m tools.calibrate_pwm
 ```
 
-**Interactive prompts guide you through:**
+Open `http://127.0.0.1:8760` on the Pi. From a laptop, first create an SSH tunnel:
 
-1. **Steering Center** — wheels straight
-2. **Steering Left** — full left lock
-3. **Steering Right** — full right lock
-4. **Throttle Neutral** — motor silent
-5. **Throttle Forward Max** — desired max speed
-6. **Throttle Reverse Max** — desired max reverse
-7. **Safety limits** — max steering/throttle
+```bash
+ssh -L 8760:127.0.0.1:8760 pi@<PI_IP>
+```
 
-**Output:** Saves to `config.local.yaml` (gitignored)
+Open `http://127.0.0.1:8760`. Pair the gamepad in Raspberry Pi OS first. Use the live axes and buttons to set its mapping, calibrate steering, then save the settings.
+
+The saved values are stored in `config.local.yaml`. Example:
 
 ```yaml
-# Example config.local.yaml
 car:
   steering_center_pwm: 390
   steering_left_pwm: 290
   steering_right_pwm: 470
-  throttle_neutral_pwm: 385
-  throttle_forward_max_pwm: 440
-  throttle_reverse_max_pwm: 320
-  max_steering: 0.65
-  max_throttle: 0.15
+  max_steering: 0.7
+  max_throttle: 0.2
+gamepad:
+  device_index: 0
+  steering_axis: 0
+  throttle_axis: 4
+  steering_invert: false
+  throttle_invert: true
+  deadzone: 0.01
+  emergency_stop_button: 0
+  quit_button: 7
 ```
 
-**Verify:**
-```bash
-python -c "
-from car.car_adapter import CarAdapter
-c = CarAdapter()
-print('Config loaded OK')
-"
-```
+These are example values. Set the gamepad indexes and invert options to match its live readings.
+
+Keep the drive wheels lifted and power disconnect within reach for all hardware tests. **Test Wheels Motors** runs a brief motor pulse; **Enable Live Gamepad Test** lets the mapped controls move the car until stopped or the page loses connection.
+
+If Picamera2 reports that the camera is busy, stop any other camera preview, camera test, or recorder on the Pi before starting a recording.
 
 ---
 
 ## Phase 2: Gamepad Test (Optional but Recommended)
 
-**Goal:** Verify gamepad input maps correctly to calibrated PWM.
-
 ```bash
-# Test input only (safe, no hardware)
+# Verify gamepad input only
 python -m tools.test_gamepad
 
-# Test with hardware - WHEELS LIFTED!
+# Verify motor and steering control with wheels lifted
 python -m tools.test_gamepad --hardware
 ```
-
-**Gamepad mapping (Xbox-style):**
-| Control | Action |
-|---------|--------|
-| Left Stick X | Steering |
-| Right Trigger | Forward |
-| Left Trigger | Reverse |
-| A Button | Emergency stop |
-| Start Button | Quit |
 
 ---
 
 ## Phase 3: Data Recording
 
-**Goal:** Collect training data by driving manually.
-
 ```bash
-# Auto-named session (timestamped)
-python -m recording.record
+# Drive and record to a timestamped folder under data/
+python -m recording.record --drive
 
-# Or custom name
-python -m recording.record --output data/my_track_lap1
-
-# Force keyboard (no gamepad)
-python -m recording.record --no-gamepad
+# Or choose an output folder
+python -m recording.record --drive --output data/my_track_lap1
 ```
 
-**Controls:**
-| Gamepad | Keyboard | Action |
-|---------|----------|--------|
-| Left Stick X | ←/→ or A/D | Steer |
-| Right Trigger | ↑/W | Forward |
-| Left Trigger | ↓/S | Reverse |
-| A Button | Space | Emergency stop |
-| Start Button | Q | Quit & save |
+Start with wheels lifted to verify control and stopping before driving. Type `yes` at the safety prompt to enable motors. Press the configured quit button or Ctrl+C to stop and save. The emergency-stop button sets throttle to zero; a watchdog stops the car if control updates stall.
 
-**Output:** `data/session_YYYYMMDD_HHMMSS/`
-```
-data/session_20261128_143000/
-├── frames/
-│   ├── 000000001.jpg
-│   └── ...
-└── labels.csv
-    # frame,steering,throttle
-    # 000000001.jpg,0.02,0.08
-```
-
-**Target:** 3-5 sessions, 2000+ frames each, varied conditions.
-
-**Review recorded data:**
-```bash
-python -m tools.view_session data/session_20261128_143000
-```
+The session is saved under `data/` with `frames/` and `labels.csv`. Without `--drive`, the recorder saves frames and control labels without moving the car.
 
 ---
 

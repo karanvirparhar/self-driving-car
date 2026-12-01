@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Calibration</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #17212b; background: #f2f5f8; }
+    body { max-width: 920px; margin: 0 auto; padding: 1rem; }
+    h1 { margin-bottom: .25rem; }
+    h2 { margin-top: 0; font-size: 1.2rem; }
+    .card { background: white; border: 1px solid #d5dde5; border-radius: 10px; padding: 1rem; margin: 1rem 0; }
+    .warning { background: #fff3cd; border-color: #e7c768; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .75rem; }
+    label { display: block; font-size: .9rem; margin: .4rem 0; }
+    input, select, button { font: inherit; padding: .5rem; }
+    input[type=number] { width: 7rem; }
+    button { cursor: pointer; border: 1px solid #8493a0; border-radius: 6px; background: #f8fafc; }
+    button.primary { color: white; background: #1558a6; border-color: #1558a6; }
+    button.danger { color: white; background: #a82626; border-color: #a82626; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .axis { display: grid; grid-template-columns: 3rem 1fr 4rem; align-items: center; gap: .5rem; margin: .4rem 0; }
+    .gamepad-button { display: inline-block; margin: .15rem; padding: .2rem .45rem; border: 1px solid #8493a0; border-radius: 5px; background: #f8fafc; font-size: .85rem; }
+    .gamepad-button.pressed { color: white; background: #1558a6; border-color: #1558a6; font-weight: 700; }
+    progress { width: 100%; height: 1.1rem; }
+    .muted { color: #566574; font-size: .9rem; }
+    #status { position: sticky; top: .5rem; background: #17212b; color: white; padding: .7rem; border-radius: 6px; }
+    .inline { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    @media (max-width: 500px) { body { padding: .6rem; } }
+  </style>
+</head>
+<body>
+  <h1>Car calibration</h1>
+  <div id="status" role="status">Connecting…</div>
+
+  <section class="card warning">
+    <h2>Before hardware testing</h2>
+    <p>Pair the controller in Raspberry Pi OS. Keep the drive wheels lifted and power disconnect within reach.</p>
+    <div class="inline">
+      <label><input id="lifted" type="checkbox"> I confirm the drive wheels are lifted</label>
+      <button id="test-wheels" class="danger">Test Wheels Motors</button>
+      <button id="gamepad-test" class="danger">Enable Live Gamepad Test</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Gamepad</h2>
+    <p id="device">Checking for a connected gamepad…</p>
+    <p class="muted">Move one control at a time to identify its axis. Axis values range from -1 to +1.</p>
+    <div id="axes"></div>
+    <p><strong>Buttons:</strong> <span id="buttons">Waiting for controller…</span></p>
+    <p><strong>Mapped input:</strong> <span id="mapped">—</span></p>
+    <p class="muted">Choose axes and buttons from the live readings. Invert reverses direction; deadzone filters small movements. Emergency stop sets throttle to zero; Quit exits the terminal test.</p>
+    <p class="muted">Live control uses this mapping and the saved limits. It stops if page polling is lost. Release the throttle before enabling.</p>
+    <div class="grid">
+      <label>Device index <input id="device-index" type="number" min="0" max="31"></label>
+      <label>Steering axis <input id="steering-axis" type="number" min="0" max="31"></label>
+      <label>Throttle axis <input id="throttle-axis" type="number" min="0" max="31"></label>
+      <label>Deadzone <input id="deadzone" type="number" min="0" max="0.5" step="0.01"></label>
+      <label>Emergency-stop button <input id="stop-button" type="number" min="0" max="31"></label>
+      <label>Quit button <input id="quit-button" type="number" min="0" max="31"></label>
+      <label><input id="steering-invert" type="checkbox"> Invert steering</label>
+      <label><input id="throttle-invert" type="checkbox"> Invert throttle</label>
+    </div>
+    <button id="save-gamepad">Save gamepad mapping</button>
+  </section>
+
+  <section class="card">
+    <h2>Steering and motor test</h2>
+    <p class="muted">Steering values are servo pulse widths (µs); center is straight ahead. Throttle is capped at 0.25. Motor tests stop automatically; Test Wheels Motors runs for 0.25 seconds.</p>
+    <div class="grid">
+      <label>Steering center (µs) <input id="steering-center" type="number" min="900" max="2500" step="1"></label>
+      <label>Steering left (µs) <input id="steering-left" type="number" min="900" max="2500" step="1"></label>
+      <label>Steering right (µs) <input id="steering-right" type="number" min="900" max="2500" step="1"></label>
+      <label>Max steering <input id="max-steering" type="number" min="0.01" max="1" step="0.01"></label>
+      <label>Max throttle (≤ 0.25) <input id="max-throttle" type="number" min="0.01" max="0.25" step="0.01"></label>
+    </div>
+    <div class="grid">
+      <button data-test="steering" data-value="steering-center">Test Center Steering</button>
+      <button data-test="steering" data-value="steering-left">Test Left Limit</button>
+      <button data-test="steering" data-value="steering-right">Test Right Limit</button>
+      <button data-test="throttle" data-value="0">Stop motors</button>
+      <button data-test="throttle" data-value="1">Test forward at safety limit</button>
+      <button data-test="throttle" data-value="-1">Test reverse at safety limit</button>
+    </div>
+    <p><button id="save-car">Save calibration to config.local.yaml</button></p>
+  </section>
+  <script>
+    const $ = id => document.getElementById(id);
+    let currentState;
+    let loaded = false;
+    let statusSticky = false;
+    function status(message, error = false) {
+      statusSticky = true;
+      $("status").textContent = message;
+      $("status").style.background = error ? "#a82626" : "#17212b";
+    }
+    function clearStatus() {
+      statusSticky = false;
+    }
+    async function request(url, data) {
+      const response = await fetch(url, {
+        method: data ? "POST" : "GET",
+        headers: data ? { "Content-Type": "application/json" } : {},
+        body: data ? JSON.stringify(data) : undefined
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+      return result;
+    }
+    function setValue(id, value) { $(id).value = value; }
+    function normalize(value, deadzone) {
+      if (Math.abs(value) < deadzone) return 0;
+      return Math.sign(value) * (Math.abs(value) - deadzone) / (1 - deadzone);
+    }
+    async function refresh() {
+      try {
+        const state = await request("/api/state");
+        currentState = state;
+        const gamepad = state.gamepad;
+        $("device").textContent = gamepad.error || (gamepad.devices.length
+          ? gamepad.devices.map(item => `${item.index}: ${item.name} (${item.axes_count} axes, ${item.buttons_count} buttons)`).join(" | ")
+          : "No gamepad detected. Pair it in Raspberry Pi OS, then refresh.");
+        $("axes").innerHTML = gamepad.axes.map((value, index) =>
+          `<div class="axis"><span>Axis ${index}</span><progress max="2" value="${value + 1}"></progress><code>${value.toFixed(2)}</code></div>`
+        ).join("");
+        $("buttons").innerHTML = gamepad.buttons.map((pressed, index) =>
+          `<span class="gamepad-button${pressed ? " pressed" : ""}">${index}${pressed ? " PRESSED" : ""}</span>`
+        ).join("") || "No buttons";
+        const mapping = state.gamepad_config;
+        const steerAxis = gamepad.axes[mapping.steering_axis] ?? 0;
+        const throttleAxis = gamepad.axes[mapping.throttle_axis] ?? 0;
+        const steering = normalize(steerAxis * (mapping.steering_invert ? -1 : 1), mapping.deadzone);
+        const throttle = normalize(throttleAxis * (mapping.throttle_invert ? -1 : 1), mapping.deadzone);
+        const stopped = gamepad.buttons[mapping.emergency_stop_button] ? " · EMERGENCY STOP" : "";
+        $("mapped").textContent = `steering ${steering >= 0 ? "+" : ""}${steering.toFixed(2)}, throttle ${throttle >= 0 ? "+" : ""}${throttle.toFixed(2)}${stopped}`;
+        $("gamepad-test").textContent = state.live_gamepad
+          ? "Stop Live Gamepad Test"
+          : "Enable Live Gamepad Test";
+        $("test-wheels").disabled = state.live_gamepad;
+        [
+          "device-index", "steering-axis", "throttle-axis", "deadzone",
+          "stop-button", "quit-button", "steering-invert", "throttle-invert",
+          "save-gamepad"
+        ].forEach(id => { $(id).disabled = state.live_gamepad; });
+        document.querySelectorAll("[data-test]").forEach(button => {
+          button.disabled = state.live_gamepad;
+        });
+        if (!loaded) {
+          setValue("device-index", mapping.device_index);
+          setValue("steering-axis", mapping.steering_axis);
+          setValue("throttle-axis", mapping.throttle_axis);
+          setValue("deadzone", mapping.deadzone);
+          setValue("stop-button", mapping.emergency_stop_button);
+          setValue("quit-button", mapping.quit_button);
+          $("steering-invert").checked = mapping.steering_invert;
+          $("throttle-invert").checked = mapping.throttle_invert;
+          const pulses = state.steering_pulses_us;
+          setValue("steering-center", pulses.steering_center_pwm);
+          setValue("steering-left", pulses.steering_left_pwm);
+          setValue("steering-right", pulses.steering_right_pwm);
+          setValue("max-steering", state.car.max_steering);
+          setValue("max-throttle", state.car.max_throttle);
+          loaded = true;
+        }
+        if (!statusSticky) {
+          $("status").textContent = state.live_gamepad
+              ? "Live gamepad control is enabled. Keep the wheels lifted; it stops automatically if polling is lost."
+              : state.armed
+                ? "Hardware test is running; outputs will stop and disconnect automatically."
+                : "Hardware is disconnected between tests.";
+          $("status").style.background = "#17212b";
+        }
+      } catch (error) {
+        if (!statusSticky) status(`Could not read calibration state: ${error.message}`, true);
+      }
+    }
+    $("test-wheels").addEventListener("click", async () => {
+      if (!$("lifted").checked) {
+        status("Check the wheels-lifted confirmation before testing.", true);
+        return;
+      }
+      if (!confirm("Confirm the drive wheels are lifted and power can be disconnected.")) {
+        status("Motor test cancelled.");
+        return;
+      }
+      const button = $("test-wheels");
+      button.disabled = true;
+      clearStatus();
+      status("Testing both wheels motors briefly…");
+      try {
+        const result = await request("/api/test-wheels", { wheels_lifted: true });
+        status(`Motor test started: ${result.motor_test_throttle.toFixed(2)} throttle for ${result.motor_test_duration_s} s. It will stop and disconnect automatically.`);
+        await refresh();
+      } catch (error) {
+        status(`Motor test failed: ${error.message}. Disconnect motor power immediately if the motors do not stop.`, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $("gamepad-test").addEventListener("click", async () => {
+      const button = $("gamepad-test");
+      button.disabled = true;
+      clearStatus();
+      try {
+        if (currentState && currentState.live_gamepad) {
+          await request("/api/gamepad/stop", {});
+          status("Live gamepad test stopped; motors are off and hardware is disconnected.");
+        } else {
+          if (!$("lifted").checked) {
+            status("Confirm the drive wheels are lifted before enabling live control.", true);
+            return;
+          }
+          if (!confirm("Enable live gamepad control? Keep the wheels lifted and power disconnect within reach.")) {
+            status("Live gamepad test cancelled.");
+            return;
+          }
+          await saveGamepadMapping();
+          await request("/api/gamepad/start", { wheels_lifted: true });
+          status("Live gamepad test enabled. Release the throttle or press the mapped emergency-stop button to stop.");
+        }
+        await refresh();
+      } catch (error) {
+        status(`Could not change live gamepad test: ${error.message}`, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    async function saveGamepadMapping() {
+      await request("/api/save/gamepad", {
+        device_index: $("device-index").value,
+        steering_axis: $("steering-axis").value,
+        throttle_axis: $("throttle-axis").value,
+        deadzone: $("deadzone").value,
+        emergency_stop_button: $("stop-button").value,
+        quit_button: $("quit-button").value,
+        steering_invert: $("steering-invert").checked,
+        throttle_invert: $("throttle-invert").checked
+      });
+      loaded = false;
+    }
+    $("save-gamepad").addEventListener("click", async () => {
+      clearStatus();
+      try {
+        await saveGamepadMapping();
+        status("Gamepad mapping saved.");
+        await refresh();
+      } catch (error) { status(`Could not save gamepad mapping: ${error.message}`, true); }
+    });
+    document.querySelectorAll("[data-test]").forEach(button => button.addEventListener("click", async () => {
+      clearStatus();
+      try {
+        if (button.dataset.test === "throttle") {
+          const throttle = Number(button.dataset.value) * Number($("max-throttle").value);
+          await request("/api/preview", { axis: "throttle", throttle });
+        } else {
+          const input = $(button.dataset.value);
+          await request("/api/preview", { axis: "steering", pulse_us: input.value });
+        }
+        status(`Testing ${button.textContent}; steering or motors reset shortly.`);
+      } catch (error) { status(`Hardware test failed: ${error.message}`, true); }
+    }));
+    $("save-car").addEventListener("click", async () => {
+      clearStatus();
+      try {
+        await request("/api/save/car", {
+          steering_center_us: $("steering-center").value,
+          steering_left_us: $("steering-left").value,
+          steering_right_us: $("steering-right").value,
+          max_steering: $("max-steering").value,
+          max_throttle: $("max-throttle").value
+        });
+        loaded = false;
+        status("Steering calibration and safety limits saved to config.local.yaml.");
+        await refresh();
+      } catch (error) { status(`Could not save steering calibration: ${error.message}`, true); }
+    });
+    refresh();
+    setInterval(refresh, 150);
+  </script>
+</body>
+</html>

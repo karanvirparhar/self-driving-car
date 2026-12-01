@@ -1,0 +1,9 @@
+# Pi-only: Data collection, recording, camera, gamepad
+# Run: pip install --no-cache-dir -r requirements-pi.txt
+
+numpy
+Pillow
+opencv-python
+pygame
+PyYAML
+robot-hat

@@ -3,11 +3,10 @@
 This is an independent Python/PyTorch workflow. It does **not** use DonkeyCar.
 
 ## Hardware
-Tested with Raspberry Pi + CSI camera + PCA9685 servo driver (Robot HAT or compatible).
-Uses `robot-hat` library for hardware control. Adapter in `car/car_adapter.py` works with any hardware exposing steering/throttle via PWM.
+Target hardware is the Waveshare PiRacer AI Kit (Raspberry Pi + CSI camera, PCA9685 steering output, and onboard TB6612FNG dual-motor H-bridge). The adapter uses the `robot-hat` PCA9685 API for those boards; it is specific to this kit's addresses and motor channels.
 
 ## Important hardware note
-The project deliberately ships with a **mock hardware adapter** for safe development. The `robot-hat` library must be installed and `car/car_adapter.py` calibrated for your specific car before enabling motors. Do not guess motor or servo commands. Keep the car's drive wheels lifted during initial hardware tests, use low throttle, and keep a physical way to disconnect power.
+The project deliberately ships with a **mock hardware adapter** for safe development. The `robot-hat` library must be installed and the steering calibration checked with `python -m tools.calibrate_pwm` before enabling motors. The Waveshare kit has no ESC: its two DC motors are driven by the onboard TB6612FNG H-bridge. Keep the drive wheels lifted during initial hardware tests, use the low configured throttle cap, and keep a physical way to disconnect power.
 
 ## Workflow
 1. Install and test the project on Windows (training/data tools).
@@ -53,11 +52,11 @@ python -m recording.camera_test
 ```
 
 ## Record
-The included recorder uses keyboard control as a starter interface. It records only when a real hardware adapter is configured; the mock adapter refuses motor operation. The initial version is designed to test the camera/data format, not drive the car. Use `--camera opencv` only if your camera is exposed as a V4L2 device. For the Pi CSI camera use `--camera picamera2`.
+The recorder can drive the PiRacer with the saved gamepad mapping while collecting training frames. On the Pi, first verify the mapping and hardware with the wheels lifted, then use `python -m recording.record --drive` in a clear, controlled area. The drive mode requires a typed safety confirmation, applies configured throttle limits, and stops on Ctrl+C, the gamepad quit button, or a control watchdog timeout. Without `--drive`, it records labels only. The calibration page's live test is for bench testing, not data collection.
 
 Example:
 ```bash
-python -m recording.record --camera picamera2 --output data/session_001
+python -m recording.record --drive --output data/session_001
 ```
 Keyboard:
 - arrows / WASD: steering and throttle requests
@@ -95,4 +94,4 @@ python -m driving.drive --checkpoint models/best.pt --camera picamera2 --dry-run
 The current drive script is dry-run by default. Motor output requires `--enable-motors` and a verified `car/car_adapter.py`. A local command watchdog stops the car if inference/control updates stop.
 
 ## Design limitations / next improvements
-This is a safe, deliberately conservative starter, not a finished autonomous vehicle. Add a physical emergency stop, obstacle detection, robust gamepad support, steering calibration, session-level data review, and extensive low-speed testing before autonomous operation. Behavioral cloning can fail on situations absent from training data.
+This is a safe, deliberately conservative starter, not a finished autonomous vehicle. Add a physical emergency stop, obstacle detection, session-level data review, and extensive low-speed testing before autonomous operation. Behavioral cloning can fail on situations absent from training data.
