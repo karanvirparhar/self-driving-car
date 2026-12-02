@@ -314,6 +314,7 @@ Image size: [120, 160]
 ```bash
 python -m driving.drive --checkpoint models/best.pt --dry-run
 # Watch predictions: "prediction steering=+0.12 throttle=+0.08"
+# Check the reported cycle time before enabling motors; it should be below --timeout.
 ```
 
 ### 8b. Motor Test (Wheels Lifted)
@@ -330,6 +331,19 @@ python -m driving.drive --checkpoint models/best.pt --enable-motors --max-thrott
 ```bash
 python -m driving.drive --checkpoint models/best.pt --enable-motors --max-throttle 0.10
 ```
+
+### ONNX Runtime on Raspberry Pi
+Export the checkpoint on the laptop, then copy both generated files to the Pi:
+```bash
+python -m training.export_onnx --checkpoint models/best.pt --output models/best.onnx
+scp models/best.onnx models/best.json karan@<PI_IP>:~/self-driving-car/models/
+```
+On the Pi:
+```bash
+pip install -r requirements-pi-onnx.txt
+python -m driving.drive_onnx models/best.onnx --dry-run
+```
+The ONNX driver does not require PyTorch. It defaults to mock controls; `--enable-motors` requires typing `yes` and has a control watchdog. Check ONNX Runtime compatibility with the Pi's OS, architecture, and Python version.
 
 ---
 

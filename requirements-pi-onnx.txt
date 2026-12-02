@@ -1,0 +1,3 @@
+# Optional ONNX Runtime inference dependency for Raspberry Pi.
+# Install requirements-pi.txt first.
+onnxruntime

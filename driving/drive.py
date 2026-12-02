@@ -4,10 +4,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import threading
 import time
+import numpy as np
 import torch
 from PIL import Image
-import torchvision.transforms as T
 from training.model import DrivingCNN
 from recording.camera import Camera
 from car.mock_adapter import MockCar
@@ -15,11 +16,69 @@ from car.car_adapter import CarAdapter
 from config import load_config
 
 
+class ControlWatchdog:
+    def __init__(self, car, timeout_s):
+        if timeout_s <= 0:
+            raise ValueError("--timeout must be greater than zero.")
+        self.car = car
+        self.timeout_s = timeout_s
+        self.lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.last_update = time.monotonic()
+        self.timed_out = False
+        self.error = None
+        self.thread = threading.Thread(target=self._watch, daemon=True)
+        self.thread.start()
+
+    def set_controls(self, steering, throttle):
+        with self.lock:
+            if self.error:
+                raise RuntimeError(f"Control watchdog failed: {self.error}") from self.error
+            if self.timed_out:
+                raise RuntimeError("Control watchdog timeout; motors have been stopped.")
+            self.car.set_controls(steering, throttle)
+            self.last_update = time.monotonic()
+
+    def _watch(self):
+        while not self.stop_event.wait(min(0.05, self.timeout_s / 4)):
+            with self.lock:
+                if self.timed_out or time.monotonic() - self.last_update <= self.timeout_s:
+                    continue
+                try:
+                    self.car.stop()
+                    self.timed_out = True
+                    print("Control watchdog timeout; motors stopped.")
+                except Exception as exc:
+                    self.error = exc
+                    self.stop_event.set()
+
+    def close(self):
+        self.stop_event.set()
+        self.thread.join()
+        with self.lock:
+            try:
+                self.car.stop()
+            finally:
+                self.car.close()
+
+
+def preprocess_frame(frame, image_size, mean, std):
+    """Resize and normalize an RGB frame using checkpoint training settings."""
+    height, width = image_size
+    resampling = getattr(Image, "Resampling", Image).BILINEAR
+    image = Image.fromarray(frame).convert("RGB").resize((width, height), resampling)
+    pixels = np.asarray(image, dtype=np.float32) / 255.0
+    pixels = (pixels - np.asarray(mean, dtype=np.float32)) / np.asarray(std, dtype=np.float32)
+    tensor = np.transpose(pixels, (2, 0, 1)).copy()
+    return torch.from_numpy(tensor).unsqueeze(0)
+
+
 def parse_args():
     """Parse: [checkpoint] [--index 0] [--dry-run] [--enable-motors] [--max-throttle 0.10] [--timeout 0.35]"""
     args = sys.argv[1:]
     
     checkpoint = "models/best.pt"
+    checkpoint_set = False
     index = 0
     dry_run = True
     enable_motors = False
@@ -29,7 +88,11 @@ def parse_args():
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--index" and i + 1 < len(args):
+        if arg == "--checkpoint" and i + 1 < len(args):
+            checkpoint = args[i + 1]
+            checkpoint_set = True
+            i += 2
+        elif arg == "--index" and i + 1 < len(args):
             index = int(args[i + 1])
             i += 2
         elif arg == "--dry-run":
@@ -46,8 +109,9 @@ def parse_args():
             timeout = float(args[i + 1])
             i += 2
         elif not arg.startswith("-"):
-            if checkpoint == "models/best.pt":
+            if not checkpoint_set and checkpoint == "models/best.pt":
                 checkpoint = arg
+                checkpoint_set = True
             else:
                 print(f"Unknown argument: {arg}")
                 sys.exit(1)
@@ -61,12 +125,10 @@ def parse_args():
 
 def main():
     checkpoint, index, dry_run, enable_motors, max_throttle, timeout = parse_args()
-    
-    if enable_motors:
-        car = CarAdapter()
-    else:
-        car = MockCar()
-    
+
+    if timeout <= 0:
+        raise ValueError("--timeout must be greater than zero.")
+    torch.set_num_threads(1)
     device = torch.device("cpu")
     ckpt = torch.load(checkpoint, map_location=device, weights_only=True)
     model = DrivingCNN().to(device)
@@ -75,42 +137,58 @@ def main():
     
     cfg = load_config()
     cam_cfg = cfg.camera
-    
-    transform = T.Compose([
-        T.Resize((cam_cfg.height, cam_cfg.width)),
-        T.ToTensor(),
-        T.Normalize([0.5]*3, [0.5]*3),
-    ])
-    camera = Camera(
-        width=cam_cfg.width,
-        height=cam_cfg.height,
-        fps=cam_cfg.fps,
-        opencv_index=index,
+    image_size = ckpt.get("image_size", [cfg.model.height, cfg.model.width])
+    normalization = ckpt.get(
+        "normalization",
+        {"mean": [0.5, 0.5, 0.5], "std": [0.5, 0.5, 0.5]},
     )
-    
-    last_update = time.monotonic()
+    mean = normalization["mean"]
+    std = normalization["std"]
+
+    car = CarAdapter() if enable_motors else MockCar()
+    camera = None
+    watchdog = None
     try:
+        camera = Camera(
+            width=cam_cfg.width,
+            height=cam_cfg.height,
+            fps=cam_cfg.fps,
+            opencv_index=index,
+        )
+        print(f"Model loaded; input size: {image_size}. Motor timeout: {timeout:.2f}s.")
         while True:
+            cycle_started = time.monotonic()
             frame = camera.read()
-            image = Image.fromarray(frame)
-            x = transform(image).unsqueeze(0)
+            x = preprocess_frame(frame, image_size, mean, std)
             with torch.no_grad():
                 steering, throttle = model(x).squeeze(0).tolist()
             steering = max(-0.65, min(0.65, steering))
             throttle = max(0.0, min(max_throttle, throttle))
-            if time.monotonic() - last_update > timeout:
-                car.stop()
-                raise RuntimeError("Control watchdog timeout")
-            car.set_controls(steering, throttle)
-            last_update = time.monotonic()
-            print(f"prediction steering={steering:+.3f} throttle={throttle:+.3f}")
+            if enable_motors:
+                if watchdog is None:
+                    watchdog = ControlWatchdog(car, timeout)
+                watchdog.set_controls(steering, throttle)
+            else:
+                car.set_controls(steering, throttle)
+            print(
+                f"prediction steering={steering:+.3f} throttle={throttle:+.3f} "
+                f"cycle={time.monotonic() - cycle_started:.3f}s"
+            )
             time.sleep(0.05)
     except KeyboardInterrupt:
         print("Stopping.")
     finally:
-        car.stop()
-        car.close()
-        camera.close()
+        try:
+            if watchdog:
+                watchdog.close()
+            else:
+                try:
+                    car.stop()
+                finally:
+                    car.close()
+        finally:
+            if camera:
+                camera.close()
 
 
 if __name__ == "__main__":

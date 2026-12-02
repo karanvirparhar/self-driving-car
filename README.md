@@ -18,6 +18,19 @@ The project deliberately ships with a **mock hardware adapter** for safe develop
 7. Copy `models/best.pt` and its config to the Pi.
 8. Test inference first with `--dry-run`; only enable motors after the hardware adapter and safety checks are verified.
 
+## ONNX Runtime on Raspberry Pi
+Export the trained checkpoint on the laptop, then copy both generated files (`.onnx` and `.json`) to the Pi:
+```bash
+python -m training.export_onnx --checkpoint models/best.pt --output models/best.onnx
+scp models/best.onnx models/best.json pi@<PI_IP>:~/self-driving-car/models/
+```
+On the Pi, install the optional ONNX Runtime dependency after the base Pi requirements:
+```bash
+pip install -r requirements-pi-onnx.txt
+python -m driving.drive_onnx models/best.onnx --dry-run
+```
+Motor control is opt-in with `--enable-motors` and requires typing `yes` at the safety prompt. Keep the wheels lifted for initial tests. ONNX Runtime wheel support depends on the Pi OS, architecture, and Python version; verify installation on the Pi.
+
 ## Windows setup (PowerShell)
 ```powershell
 py -3.11 -m venv .venv
@@ -89,9 +102,10 @@ python -m training.evaluate --data data --splits data/splits.json --checkpoint m
 
 ## Autonomous dry run
 ```bash
-python -m driving.drive --checkpoint models/best.pt --camera picamera2 --dry-run
+python -m driving.drive --checkpoint models/best.pt --dry-run
 ```
 The current drive script is dry-run by default. Motor output requires `--enable-motors` and a verified `car/car_adapter.py`. A local command watchdog stops the car if inference/control updates stop.
+Check the printed cycle time in dry-run first; with motors enabled, an independent watchdog stops the car if a control update takes longer than the configured timeout.
 
 ## Design limitations / next improvements
 This is a safe, deliberately conservative starter, not a finished autonomous vehicle. Add a physical emergency stop, obstacle detection, session-level data review, and extensive low-speed testing before autonomous operation. Behavioral cloning can fail on situations absent from training data.
