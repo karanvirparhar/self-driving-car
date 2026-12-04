@@ -75,8 +75,6 @@ car:
   max_throttle: 0.2
 gamepad:
   device_index: 0
-  menu_drive_button: 0
-  menu_record_button: 1
   steering_axis: 0
   throttle_axis: 4
   steering_invert: false
@@ -371,7 +369,6 @@ The ONNX driver does not require PyTorch. It defaults to mock controls; `--enabl
 | Evaluate | `python -m training.evaluate --checkpoint models/best.pt` | Laptop |
 | Visualize Preds | `python -m tools.predict_on_session data/session_... --checkpoint models/best.pt` | Laptop |
 | Copy Model to Pi | `scp models/best.pt pi@<PI_IP>:~/self-driving-car/models/` | Laptop |
-| Gamepad Launcher | `python -m tools.gamepad_launcher` | Pi |
 | Dry Run | `python -m driving.drive --model models/best.pt --dry-run` | Pi |
 | Motor Test | `python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05` | Pi (lifted) |
 
@@ -427,24 +424,3 @@ self-driving-car/
 | High MAE | More data / better calibration / more epochs |
 
 ---
-
-## Alternative: Gamepad Launcher for Recording and Driving
-
-Instead of starting the recording or driving scripts directly, launch the menu:
-```bash
-python -m tools.gamepad_launcher
-```
-Press **B** to launch manual recording (`recording.record --drive`) or **A** to drive `models/best.pt` with a 0.05 throttle cap. Default Xbox button indexes are B=1 and A=0 (`gamepad.menu_record_button` / `gamepad.menu_drive_button`); adjust these in `config.local.yaml` if needed. Keep the wheels lifted for initial motor tests.
-
-For headless auto-start on reboot, install the provided unit from the project root:
-```bash
-mkdir -p ~/.config/systemd/user
-cp tools/gamepad-launcher.service ~/.config/systemd/user/
-```
-If the project is not at `/home/karan/self-driving-car`, edit `WorkingDirectory` and `ExecStart` in the copied unit. Then enable it:
-```bash
-systemctl --user daemon-reload
-sudo loginctl enable-linger karan
-systemctl --user enable --now gamepad-launcher.service
-```
-View logs with `journalctl --user -u gamepad-launcher.service -f`. Stop temporarily with `systemctl --user stop gamepad-launcher.service`; stop and disable boot auto-start with `systemctl --user disable --now gamepad-launcher.service`.
