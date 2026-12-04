@@ -1,0 +1,17 @@
+[Unit]
+Description=PiRacer gamepad launcher
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/karan/self-driving-car
+ExecStart=/home/karan/self-driving-car/.venv/bin/python -u -m tools.gamepad_launcher
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=15
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

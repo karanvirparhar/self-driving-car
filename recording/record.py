@@ -9,12 +9,18 @@ import csv
 from datetime import datetime
 import cv2
 from PIL import Image
+import signal
 import threading
 import time
 
 from .camera import Camera
 from .controller import GamepadController, create_controller
 from config import load_config
+
+
+def _handle_shutdown_signal(_signum, _frame):
+    raise KeyboardInterrupt
+
 
 # Default Recorded Data Structure
 # data/
@@ -37,7 +43,7 @@ def parse_args():
     parser.add_argument("--output", dest="output_option", help="Output directory")
     parser.add_argument(
         "--drive", action="store_true",
-        help="Enable PiRacer motors and drive while recording (requires gamepad and typed confirmation)",
+        help="Enable PiRacer motors and drive while recording (requires gamepad)",
     )
     args = parser.parse_args()
     if args.output_dir and args.output_option:
@@ -95,8 +101,28 @@ class CarWatchdog:
                 self.car.close()
 
 
+class DriveControls:
+    """Open motor hardware only after the operator requests movement."""
+
+    def __init__(self, car_factory, timeout_s):
+        self.car_factory = car_factory
+        self.timeout_s = timeout_s
+        self.watchdog = None
+
+    def set_controls(self, steering, throttle):
+        if self.watchdog is None and (steering != 0.0 or throttle != 0.0):
+            self.watchdog = CarWatchdog(self.car_factory(), self.timeout_s)
+        if self.watchdog:
+            self.watchdog.set_controls(steering, throttle)
+
+    def close(self):
+        if self.watchdog:
+            self.watchdog.close()
+
+
 def main():
     args = parse_args()
+    signal.signal(signal.SIGTERM, _handle_shutdown_signal)
     cfg = load_config()
     rec_cfg = cfg.recording
     cam_cfg = cfg.camera
@@ -105,17 +131,19 @@ def main():
 
     camera = None
     controller = None
-    watchdog = None
+    drive_controls = None
     csv_file = None
+    writer = None
     pygame_ready = False
     index = 0
+    recording = False
     out = Path(args.output)
     try:
         if args.drive:
-            print("Manual drive-and-record mode will move the car. Test with wheels raised first.")
-            if input("Confirm the driving area is clear and power can be disconnected; type 'yes': ").strip().lower() != "yes":
-                print("Aborted.")
-                return
+            print(
+                "Manual drive-and-record mode enabled. Keep the area clear, use "
+                "wheels-raised tests first, and keep power disconnect accessible."
+            )
             controller = GamepadController()
         else:
             controller = create_controller()
@@ -125,35 +153,33 @@ def main():
             height=cam_cfg.height,
             fps=cam_cfg.fps,
             opencv_index=cam_cfg.opencv_index,
+            rotate_180=cam_cfg.rotate_180,
         )
         if args.drive:
             from car.car_adapter import CarAdapter
             watchdog_timeout = float(cfg.safety.command_timeout_s)
             if watchdog_timeout <= 0:
                 raise ValueError("safety.command_timeout_s must be greater than zero.")
-            watchdog = CarWatchdog(CarAdapter(), watchdog_timeout)
-
-        frames_dir = out / "frames"
-        frames_dir.mkdir(parents=True, exist_ok=False)
-        csv_file = (out / "labels.csv").open("w", newline="")
-        writer = csv.DictWriter(csv_file, fieldnames=["frame", "steering", "throttle"])
-        writer.writeheader()
+            drive_controls = DriveControls(CarAdapter, watchdog_timeout)
 
         pygame.init()
         pygame_ready = True
         screen = pygame.display.set_mode((640, 480))
-        pygame.display.set_caption("Self-Driving Car Recorder — Gamepad (A=stop, Start=quit)")
+        pygame.display.set_caption("Self-Driving Car Recorder — Start=record, X=stop")
         clock = pygame.time.Clock()
 
-        print(f"Recording to {out} | Camera: {camera._backend} | FPS: {cam_cfg.fps}")
+        print(f"Camera: {camera._backend} | FPS: {cam_cfg.fps}")
+        print("Press gamepad Start to begin recording; press X to stop and save.")
         if args.drive:
-            print("Live motor control enabled. Start button quits and stops the car.")
+            print("Motor and steering hardware activate only when you move a control.")
         else:
-            print("Recording labels only; use --drive to control the PiRacer while recording.")
+            print("Labels only; use --drive to control the PiRacer while recording.")
 
         while True:
             state = controller.get_state()
-            if state.quit:
+            if state.record_stop:
+                if recording:
+                    print("X pressed; stopping recording.")
                 break
 
             steering_limit = min(float(safety_cfg.max_steering), float(cfg.car.max_steering))
@@ -162,33 +188,46 @@ def main():
             throttle = max(-throttle_limit, min(throttle_limit, state.throttle))
             if state.emergency_stop:
                 throttle = 0.0
-            if watchdog:
-                watchdog.set_controls(steering, throttle)
+            if drive_controls:
+                drive_controls.set_controls(steering, throttle)
 
             frame = camera.read()
-            filename = f"{index:09d}.jpg"
-            Image.fromarray(frame).save(frames_dir / filename, quality=rec_cfg.jpeg_quality)
-            writer.writerow({
-                "frame": filename,
-                "steering": round(steering, 3),
-                "throttle": round(throttle, 3),
-            })
-            csv_file.flush()
+            if state.record_start and not recording:
+                frames_dir = out / "frames"
+                frames_dir.mkdir(parents=True, exist_ok=False)
+                csv_file = (out / "labels.csv").open("w", newline="")
+                writer = csv.DictWriter(csv_file, fieldnames=["frame", "steering", "throttle"])
+                writer.writeheader()
+                recording = True
+                print(f"Recording started: {out}")
+
+            if recording:
+                filename = f"{index:09d}.jpg"
+                Image.fromarray(frame).save(frames_dir / filename, quality=rec_cfg.jpeg_quality)
+                writer.writerow({
+                    "frame": filename,
+                    "steering": round(steering, 3),
+                    "throttle": round(throttle, 3),
+                })
+                csv_file.flush()
+                index += 1
 
             preview = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), (640, 480))
             cv2.putText(preview, f"steer {steering:+.2f} throttle {throttle:+.2f}",
                         (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+            status = "RECORDING" if recording else "WAITING: press Start"
+            cv2.putText(preview, status, (10, 55), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.6, (0, 0, 255) if recording else (255, 255, 0), 2)
             pygame.surfarray.blit_array(screen, cv2.cvtColor(preview, cv2.COLOR_BGR2RGB).swapaxes(0, 1))
             pygame.display.flip()
-            index += 1
             clock.tick(cam_cfg.fps)
 
     except KeyboardInterrupt:
         print("\nRecording interrupted.")
     finally:
         try:
-            if watchdog:
-                watchdog.close()
+            if drive_controls:
+                drive_controls.close()
         finally:
             try:
                 if camera:
@@ -206,6 +245,8 @@ def main():
                             pygame.quit()
         if index:
             print(f"Saved {index} frames to {out}")
+        else:
+            print("No recording saved.")
 
 
 if __name__ == "__main__":

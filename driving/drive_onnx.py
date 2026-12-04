@@ -155,6 +155,7 @@ def main():
             height=cam_cfg.height,
             fps=cam_cfg.fps,
             opencv_index=args.index,
+            rotate_180=cam_cfg.rotate_180,
         )
         if args.enable_motors:
             watchdog = ControlWatchdog(car, args.timeout)

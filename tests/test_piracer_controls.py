@@ -7,7 +7,7 @@ from unittest.mock import patch
 from car.car_adapter import CarAdapter
 from recording.camera import Camera
 from recording.controller import GamepadController
-from recording.record import CarWatchdog, parse_args
+from recording.record import CarWatchdog, DriveControls, parse_args
 from tools.calibrate_web import GamepadReader, HardwareSession
 
 
@@ -158,6 +158,25 @@ class CalibrationStopTests(unittest.TestCase):
 
 
 class RecordingWatchdogTests(unittest.TestCase):
+    def test_camera_rotates_frames_180_when_configured(self):
+        import numpy as np
+
+        class FakePicamera:
+            def capture_array(self):
+                return np.array([
+                    [[255, 0, 0], [0, 255, 0]],
+                    [[0, 0, 255], [255, 255, 255]],
+                ], dtype=np.uint8)
+
+        camera = Camera.__new__(Camera)
+        camera._backend = "picamera2"
+        camera._picam2 = FakePicamera()
+        camera._cap = None
+        camera.rotate_180 = True
+
+        frame = camera.read()
+        np.testing.assert_array_equal(frame, np.rot90(FakePicamera().capture_array(), 2))
+
     def test_busy_picamera_does_not_fall_back_to_opencv(self):
         fake_picamera2 = types.ModuleType("picamera2")
 
@@ -212,6 +231,41 @@ class RecordingWatchdogTests(unittest.TestCase):
         finally:
             watchdog.close()
         self.assertTrue(car.closed)
+
+    def test_drive_hardware_stays_inactive_until_non_neutral_controls(self):
+        class FakeCar:
+            def __init__(self):
+                self.commands = []
+                self.closed = False
+
+            def set_controls(self, steering, throttle):
+                self.commands.append((steering, throttle))
+
+            def stop(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        created = []
+
+        def make_car():
+            car = FakeCar()
+            created.append(car)
+            return car
+
+        drive = DriveControls(make_car, 0.2)
+        drive.set_controls(0.0, 0.0)
+        self.assertEqual(created, [])
+
+        drive.set_controls(0.3, 0.0)
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0].commands, [(0.3, 0.0)])
+
+        drive.set_controls(0.0, 0.0)
+        self.assertEqual(created[0].commands[-1], (0.0, 0.0))
+        drive.close()
+        self.assertTrue(created[0].closed)
 
     def test_gamepad_reader_reuses_joystick_and_reports_live_button_state(self):
         joystick = FakeJoystick([0.0], [False])
@@ -404,8 +458,14 @@ class GamepadMappingTests(unittest.TestCase):
         self.controller.throttle_axis = 4
         self.controller.steering_invert = False
         self.controller.throttle_invert = True
+        self.controller.steering_center = 0.0
+        self.controller.throttle_center = 0.0
         self.controller.emergency_stop_button = 0
         self.controller.quit_button = 7
+        self.controller.record_start_button = 7
+        self.controller.record_stop_button = 2
+        self.controller.menu_drive_button = 0
+        self.controller.menu_record_button = 1
         self.controller.joystick = FakeJoystick(
             [0.6, 0.0, 0.0, 0.0, 0.5], [False] * 8
         )
@@ -424,6 +484,47 @@ class GamepadMappingTests(unittest.TestCase):
         state = self.controller.get_state()
         self.assertEqual(state.throttle, 0)
         self.assertTrue(state.emergency_stop)
+
+    def test_start_and_x_buttons_control_recording_state(self):
+        self.controller.joystick.buttons[7] = True
+        self.assertTrue(self.controller.get_state().record_start)
+
+        self.controller.joystick.buttons[7] = False
+        self.controller.joystick.buttons[2] = True
+        self.assertTrue(self.controller.get_state().record_stop)
+
+    def test_menu_maps_a_to_drive_and_b_to_record(self):
+        from tools.gamepad_launcher import action_for_state
+
+        self.controller.joystick.buttons[0] = True
+        state = self.controller.get_state()
+        self.assertTrue(state.menu_drive)
+        self.assertEqual(action_for_state(state), "drive")
+
+        self.controller.joystick.buttons[0] = False
+        self.controller.joystick.buttons[1] = True
+        state = self.controller.get_state()
+        self.assertTrue(state.menu_record)
+        self.assertEqual(action_for_state(state), "record")
+
+        self.controller.joystick.buttons[0] = True
+        self.assertIsNone(action_for_state(self.controller.get_state()))
+
+    def test_idle_trigger_axis_is_neutral_and_does_not_activate_motor_hardware(self):
+        self.controller.throttle_center = -1.0
+        self.controller.joystick.axes[0] = 0.0
+        self.controller.joystick.axes[4] = -1.0
+        state = self.controller.get_state()
+
+        self.assertEqual(state.throttle, 0.0)
+        created = []
+        drive = DriveControls(lambda: created.append(object()), 0.2)
+        drive.set_controls(state.steering, state.throttle)
+        self.assertEqual(created, [])
+
+        self.controller.joystick.axes[4] = -0.5
+        state = self.controller.get_state()
+        self.assertNotEqual(state.throttle, 0.0)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from driving.drive_onnx import ControlWatchdog, parse_args, preprocess_frame
 class OnnxDriveTests(unittest.TestCase):
     def test_pytorch_driver_accepts_checkpoint_option_and_positional_path(self):
         with patch.object(
-            sys, "argv", ["drive", "--checkpoint", "models/car.pt", "--enable-motors"]
+            sys, "argv", ["drive", "--model", "models/car.pt", "--enable-motors"]
         ):
             option = parse_drive_args()
         with patch.object(sys, "argv", ["drive", "models/positional.pt"]):

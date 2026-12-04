@@ -10,10 +10,11 @@ class Camera:
     - OpenCV on other platforms (USB/webcam)
     """
     
-    def __init__(self, width=320, height=240, fps=15, opencv_index=0):
+    def __init__(self, width=320, height=240, fps=15, opencv_index=0, rotate_180=False):
         self.width = width
         self.height = height
         self.fps = fps
+        self.rotate_180 = bool(rotate_180)
         self._backend = None
         self._cap = None
         self._picam2 = None
@@ -67,12 +68,15 @@ class Camera:
     def read(self):
         """Return RGB frame as numpy array (H, W, 3)."""
         if self._backend == "picamera2":
-            return self._picam2.capture_array()
-        
-        ok, frame = self._cap.read()
-        if not ok:
-            raise RuntimeError("Camera frame capture failed")
-        return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame = self._picam2.capture_array()
+        else:
+            ok, frame = self._cap.read()
+            if not ok:
+                raise RuntimeError("Camera frame capture failed")
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        if self.rotate_180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        return frame
     
     def close(self):
         if self._backend == "picamera2" and self._picam2:

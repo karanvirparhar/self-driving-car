@@ -3,6 +3,7 @@ camera:
   height: 240
   fps: 15
   opencv_index: 0
+  rotate_180: false
   # Use picamera2 on Raspberry Pi CSI camera; opencv is for V4L2/webcams.
 recording:
   jpeg_quality: 90
@@ -17,6 +18,10 @@ gamepad:
   deadzone: 0.01
   emergency_stop_button: 0
   quit_button: 7
+  record_start_button: 7
+  record_stop_button: 2
+  menu_drive_button: 0
+  menu_record_button: 1
 model:
   width: 160
   height: 120

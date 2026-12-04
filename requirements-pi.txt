@@ -1,4 +1,4 @@
-# Pi-only: Data collection, recording, camera, gamepad
+# Pi: Data collection, recording, camera, gamepad, and PyTorch driving
 # Run: pip install --no-cache-dir -r requirements-pi.txt
 
 numpy
@@ -7,3 +7,6 @@ opencv-python
 pygame
 PyYAML
 robot-hat
+# Include PyTorch's CPU wheel index for Raspberry Pi installs.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch

@@ -35,7 +35,7 @@ sudo reboot
 git clone https://github.com/karanvirparhar/self-driving-car.git
 cd self-driving-car
 
-# Python environment (data collection only - no training packages)
+# Python environment
 python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 pip install --no-cache-dir -r requirements-pi.txt
@@ -65,6 +65,8 @@ Open `http://127.0.0.1:8760`. Pair the gamepad in Raspberry Pi OS first. Use the
 The saved values are stored in `config.local.yaml`. Example:
 
 ```yaml
+camera:
+  rotate_180: true  # Set true only if the captured image is upside down.
 car:
   steering_center_pwm: 390
   steering_left_pwm: 290
@@ -73,6 +75,8 @@ car:
   max_throttle: 0.2
 gamepad:
   device_index: 0
+  menu_drive_button: 0
+  menu_record_button: 1
   steering_axis: 0
   throttle_axis: 4
   steering_invert: false
@@ -80,6 +84,8 @@ gamepad:
   deadzone: 0.01
   emergency_stop_button: 0
   quit_button: 7
+  record_start_button: 7
+  record_stop_button: 2
 ```
 
 These are example values. Set the gamepad indexes and invert options to match its live readings.
@@ -105,14 +111,14 @@ python -m tools.test_gamepad --hardware
 ## Phase 3: Data Recording
 
 ```bash
-# Drive and record to a timestamped folder under data/
+# Start recording directly with the gamepad Start button; press X to stop/save.
 python -m recording.record --drive
 
 # Or choose an output folder
 python -m recording.record --drive --output data/my_track_lap1
 ```
 
-Start with wheels lifted to verify control and stopping before driving. Type `yes` at the safety prompt to enable motors. Press the configured quit button or Ctrl+C to stop and save. The emergency-stop button sets throttle to zero; a watchdog stops the car if control updates stall.
+Recording waits for Start before creating the session and saving frames. Press X to stop recording and save; Ctrl+C also stops and saves. On the default Xbox mapping, Start is button 7 and X is button 2. Configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for a different controller. Release controls before launching; the controller treats each axis position at startup as neutral, including trigger axes resting at an endpoint. In `--drive` mode, motor and steering hardware remain inactive until a control moves from that startup position. `--drive` explicitly enables manual motor control; start with wheels lifted and keep the emergency-stop button and power disconnect ready. The emergency-stop button sets throttle to zero; a watchdog stops the car if control updates stall.
 
 The session is saved under `data/` with `frames/` and `labels.csv`. Without `--drive`, the recorder saves frames and control labels without moving the car.
 
@@ -312,24 +318,24 @@ Image size: [120, 160]
 
 ### 8a. Dry Run (No Motors)
 ```bash
-python -m driving.drive --checkpoint models/best.pt --dry-run
+python -m driving.drive --model models/best.pt --dry-run
 # Watch predictions: "prediction steering=+0.12 throttle=+0.08"
 # Check the reported cycle time before enabling motors; it should be below --timeout.
 ```
 
 ### 8b. Motor Test (Wheels Lifted)
 ```bash
-python -m driving.drive --checkpoint models/best.pt --enable-motors --max-throttle 0.05
+python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05
 ```
 
 ### 8c. Tethered (Wheels Down, You Hold Safety Line)
 ```bash
-python -m driving.drive --checkpoint models/best.pt --enable-motors --max-throttle 0.08
+python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.08
 ```
 
 ### 8d. Free Run (Large Safe Area)
 ```bash
-python -m driving.drive --checkpoint models/best.pt --enable-motors --max-throttle 0.10
+python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.10
 ```
 
 ### ONNX Runtime on Raspberry Pi
@@ -365,8 +371,9 @@ The ONNX driver does not require PyTorch. It defaults to mock controls; `--enabl
 | Evaluate | `python -m training.evaluate --checkpoint models/best.pt` | Laptop |
 | Visualize Preds | `python -m tools.predict_on_session data/session_... --checkpoint models/best.pt` | Laptop |
 | Copy Model to Pi | `scp models/best.pt pi@<PI_IP>:~/self-driving-car/models/` | Laptop |
-| Dry Run | `python -m driving.drive --checkpoint models/best.pt --dry-run` | Pi |
-| Motor Test | `python -m driving.drive --checkpoint models/best.pt --enable-motors --max-throttle 0.05` | Pi (lifted) |
+| Gamepad Launcher | `python -m tools.gamepad_launcher` | Pi |
+| Dry Run | `python -m driving.drive --model models/best.pt --dry-run` | Pi |
+| Motor Test | `python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05` | Pi (lifted) |
 
 ---
 
@@ -418,3 +425,26 @@ self-driving-car/
 | Pi reboots under load | Battery voltage sag / BEC issue |
 | Model predicts zeros | Check `--dry-run` predictions first |
 | High MAE | More data / better calibration / more epochs |
+
+---
+
+## Alternative: Gamepad Launcher for Recording and Driving
+
+Instead of starting the recording or driving scripts directly, launch the menu:
+```bash
+python -m tools.gamepad_launcher
+```
+Press **B** to launch manual recording (`recording.record --drive`) or **A** to drive `models/best.pt` with a 0.05 throttle cap. Default Xbox button indexes are B=1 and A=0 (`gamepad.menu_record_button` / `gamepad.menu_drive_button`); adjust these in `config.local.yaml` if needed. Keep the wheels lifted for initial motor tests.
+
+For headless auto-start on reboot, install the provided unit from the project root:
+```bash
+mkdir -p ~/.config/systemd/user
+cp tools/gamepad-launcher.service ~/.config/systemd/user/
+```
+If the project is not at `/home/karan/self-driving-car`, edit `WorkingDirectory` and `ExecStart` in the copied unit. Then enable it:
+```bash
+systemctl --user daemon-reload
+sudo loginctl enable-linger karan
+systemctl --user enable --now gamepad-launcher.service
+```
+View logs with `journalctl --user -u gamepad-launcher.service -f`. Stop temporarily with `systemctl --user stop gamepad-launcher.service`; stop and disable boot auto-start with `systemctl --user disable --now gamepad-launcher.service`.

@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import threading
+import signal
 import time
 import numpy as np
 import torch
@@ -14,6 +15,10 @@ from recording.camera import Camera
 from car.mock_adapter import MockCar
 from car.car_adapter import CarAdapter
 from config import load_config
+
+
+def _handle_shutdown_signal(_signum, _frame):
+    raise KeyboardInterrupt
 
 
 class ControlWatchdog:
@@ -74,11 +79,11 @@ def preprocess_frame(frame, image_size, mean, std):
 
 
 def parse_args():
-    """Parse: [checkpoint] [--index 0] [--dry-run] [--enable-motors] [--max-throttle 0.10] [--timeout 0.35]"""
+    """Parse: [--model models/best.pt] [--index 0] [--dry-run] [--enable-motors]"""
     args = sys.argv[1:]
     
-    checkpoint = "models/best.pt"
-    checkpoint_set = False
+    model_path = "models/best.pt"
+    model_set = False
     index = 0
     dry_run = True
     enable_motors = False
@@ -88,9 +93,9 @@ def parse_args():
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--checkpoint" and i + 1 < len(args):
-            checkpoint = args[i + 1]
-            checkpoint_set = True
+        if arg == "--model" and i + 1 < len(args):
+            model_path = args[i + 1]
+            model_set = True
             i += 2
         elif arg == "--index" and i + 1 < len(args):
             index = int(args[i + 1])
@@ -109,9 +114,9 @@ def parse_args():
             timeout = float(args[i + 1])
             i += 2
         elif not arg.startswith("-"):
-            if not checkpoint_set and checkpoint == "models/best.pt":
-                checkpoint = arg
-                checkpoint_set = True
+            if not model_set and model_path == "models/best.pt":
+                model_path = arg
+                model_set = True
             else:
                 print(f"Unknown argument: {arg}")
                 sys.exit(1)
@@ -120,17 +125,18 @@ def parse_args():
             print(f"Unknown flag: {arg}")
             sys.exit(1)
     
-    return checkpoint, index, dry_run, enable_motors, max_throttle, timeout
+    return model_path, index, dry_run, enable_motors, max_throttle, timeout
 
 
 def main():
-    checkpoint, index, dry_run, enable_motors, max_throttle, timeout = parse_args()
+    signal.signal(signal.SIGTERM, _handle_shutdown_signal)
+    model_path, index, dry_run, enable_motors, max_throttle, timeout = parse_args()
 
     if timeout <= 0:
         raise ValueError("--timeout must be greater than zero.")
     torch.set_num_threads(1)
     device = torch.device("cpu")
-    ckpt = torch.load(checkpoint, map_location=device, weights_only=True)
+    ckpt = torch.load(model_path, map_location=device, weights_only=True)
     model = DrivingCNN().to(device)
     model.load_state_dict(ckpt["model_state"])
     model.eval()
@@ -154,6 +160,7 @@ def main():
             height=cam_cfg.height,
             fps=cam_cfg.fps,
             opencv_index=index,
+            rotate_180=cam_cfg.rotate_180,
         )
         print(f"Model loaded; input size: {image_size}. Motor timeout: {timeout:.2f}s.")
         while True:

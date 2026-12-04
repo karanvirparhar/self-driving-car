@@ -42,13 +42,19 @@ def parse_args():
             print(f"Unknown flag: {arg}")
             sys.exit(1)
     
-    return width, height, fps, index
+    return width, height, fps, index, cam_cfg.rotate_180
 
 
 def main():
-    width, height, fps, index = parse_args()
+    width, height, fps, index, rotate_180 = parse_args()
     
-    with Camera(width=width, height=height, fps=fps, opencv_index=index) as cam:
+    with Camera(
+        width=width,
+        height=height,
+        fps=fps,
+        opencv_index=index,
+        rotate_180=rotate_180,
+    ) as cam:
         frame = cam.read()
         bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         cv2.imwrite("camera-test.jpg", bgr)

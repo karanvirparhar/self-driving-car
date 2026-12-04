@@ -65,12 +65,18 @@ python -m recording.camera_test
 ```
 
 ## Record
-The recorder can drive the PiRacer with the saved gamepad mapping while collecting training frames. On the Pi, first verify the mapping and hardware with the wheels lifted, then use `python -m recording.record --drive` in a clear, controlled area. The drive mode requires a typed safety confirmation, applies configured throttle limits, and stops on Ctrl+C, the gamepad quit button, or a control watchdog timeout. Without `--drive`, it records labels only. The calibration page's live test is for bench testing, not data collection.
-
-Example:
+Start recording directly with:
 ```bash
+python -m recording.record --drive
+# Or choose an output folder:
 python -m recording.record --drive --output data/session_001
 ```
+Press gamepad **Start** to begin saving frames and labels; press **X** to stop and save. On the default Xbox mapping, Start is button 7 and X is button 2; configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for another controller. Motor and steering hardware stay inactive until a control moves from its startup position. `--drive` enables manual motor control; keep the area clear, test with wheels lifted first, and keep power disconnect accessible. A watchdog stops the car if control updates stall. Without `--drive`, recording collects labels only.
+
+The alternative [gamepad launcher](#gamepad-launcher-alternative) lets you choose recording or autonomous driving from one menu.
+
+If the camera is mounted upside down, add `camera: { rotate_180: true }` to `config.local.yaml`. This rotates frames for recording and inference. Keep training images in the same orientation; rotate or recollect older upside-down recordings before combining them with corrected sessions.
+
 Keyboard:
 - arrows / WASD: steering and throttle requests
 - space: stop
@@ -102,10 +108,35 @@ python -m training.evaluate --data data --splits data/splits.json --checkpoint m
 
 ## Autonomous dry run
 ```bash
-python -m driving.drive --checkpoint models/best.pt --dry-run
+python -m driving.drive --model models/best.pt --dry-run
 ```
 The current drive script is dry-run by default. Motor output requires `--enable-motors` and a verified `car/car_adapter.py`. A local command watchdog stops the car if inference/control updates stop.
 Check the printed cycle time in dry-run first; with motors enabled, an independent watchdog stops the car if a control update takes longer than the configured timeout.
+
+For an initial low-throttle motor test, keep the wheels lifted:
+```bash
+python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05
+```
+
+### Gamepad launcher alternative
+Instead of starting the scripts directly, launch the menu:
+```bash
+python -m tools.gamepad_launcher
+```
+Press **B** for manual recording (`recording.record --drive`) or **A** for autonomous driving with `models/best.pt` and a 0.05 throttle cap. Default Xbox button indexes are B=1 and A=0; configure `gamepad.menu_record_button` / `gamepad.menu_drive_button` in `config.local.yaml` if needed. Keep wheels lifted for initial motor tests.
+
+To auto-start the launcher on a headless Pi, install [`gamepad-launcher.service`](./tools/gamepad-launcher.service) from the project root:
+```bash
+mkdir -p ~/.config/systemd/user
+cp tools/gamepad-launcher.service ~/.config/systemd/user/
+```
+If the project is not at `/home/karan/self-driving-car`, edit `WorkingDirectory` and `ExecStart` in the copied unit. Then enable it:
+```bash
+systemctl --user daemon-reload
+sudo loginctl enable-linger karan
+systemctl --user enable --now gamepad-launcher.service
+```
+View logs with `journalctl --user -u gamepad-launcher.service -f`. Stop temporarily with `systemctl --user stop gamepad-launcher.service`; stop and disable auto-start with `systemctl --user disable --now gamepad-launcher.service`.
 
 ## Design limitations / next improvements
 This is a safe, deliberately conservative starter, not a finished autonomous vehicle. Add a physical emergency stop, obstacle detection, session-level data review, and extensive low-speed testing before autonomous operation. Behavioral cloning can fail on situations absent from training data.

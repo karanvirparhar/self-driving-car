@@ -10,9 +10,9 @@ from driving.drive import ControlWatchdog, parse_args, preprocess_frame
 
 
 class DrivingTests(unittest.TestCase):
-    def test_checkpoint_option_and_positional_path_are_supported(self):
+    def test_model_option_and_positional_path_are_supported(self):
         with patch.object(
-            sys, "argv", ["drive", "--checkpoint", "models/car.pt", "--enable-motors"]
+            sys, "argv", ["drive", "--model", "models/car.pt", "--enable-motors"]
         ):
             option = parse_args()
         with patch.object(sys, "argv", ["drive", "models/positional.pt"]):
@@ -21,6 +21,11 @@ class DrivingTests(unittest.TestCase):
         self.assertEqual(option[0], "models/car.pt")
         self.assertTrue(option[3])
         self.assertEqual(positional[0], "models/positional.pt")
+
+    def test_checkpoint_option_is_not_accepted(self):
+        with patch.object(sys, "argv", ["drive", "--checkpoint", "models/car.pt"]):
+            with self.assertRaises(SystemExit):
+                parse_args()
 
     def test_preprocessing_uses_checkpoint_size_and_normalization(self):
         frame = np.full((8, 12, 3), 255, dtype=np.uint8)
