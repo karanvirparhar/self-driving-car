@@ -15,19 +15,19 @@ The project deliberately ships with a **mock hardware adapter** for safe develop
 4. Record manual driving sessions using `recording/record.py`.
 5. Copy sessions to your laptop or PC.
 6. Validate/split data, train with `training/train.py`, inspect with `training/evaluate.py`.
-7. Copy `models/best.pt` and its config to the Pi.
+7. Copy `models/lane-following-model.pt` and its config to the Pi.
 8. Test inference first with `--dry-run`; only enable motors after the hardware adapter and safety checks are verified.
 
 ## ONNX Runtime on Raspberry Pi
 Export the trained checkpoint on your laptop or PC, then copy both generated files (`.onnx` and `.json`) to the Pi:
 ```bash
-python -m training.export_onnx --checkpoint models/best.pt --output models/best.onnx
-scp models/best.onnx models/best.json pi@<PI_IP>:~/self-driving-car/models/
+python -m training.export_onnx --model models/lane-following-model.pt --output models/lane-following-model.onnx
+scp models/lane-following-model.onnx models/lane-following-model.json pi@<PI_IP>:~/self-driving-car/models/
 ```
 On the Pi, install the optional ONNX Runtime dependency after the base Pi requirements:
 ```bash
 pip install -r requirements-pi-onnx.txt
-python -m driving.drive_onnx models/best.onnx --dry-run
+python -m driving.drive_onnx --model models/lane-following-model.onnx --dry-run
 ```
 Motor control is opt-in with `--enable-motors` and requires typing `yes` at the safety prompt. Keep the wheels lifted for initial tests. ONNX Runtime wheel support depends on the Pi OS, architecture, and Python version; verify installation on the Pi.
 
@@ -92,6 +92,12 @@ Each session contains:
 
 Steering and throttle labels are normalized to [-1, 1]. Confirm and calibrate the adapter mapping before collecting training data.
 
+Capture images for a stop-sign classifier with:
+```bash
+python -m recording.record_stop_sign_data
+```
+Images are saved under `data/stop-sign-data/stop` and `data/stop-sign-data/no-stop`. Press the configured stop-sign or no-stop gamepad button to save one image; release before capturing another. The default button indices are 3 for stop and 1 for no-stop, configurable with `gamepad.stop_sign_button` and `gamepad.no_stop_sign_button`.
+
 Validate and split by session:
 ```bash
 python -m training.prepare_data --data data --output data/splits.json
@@ -104,19 +110,19 @@ python -m training.train --data data --splits data/splits.json --epochs 30 --bat
 
 Evaluate:
 ```bash
-python -m training.evaluate --data data --splits data/splits.json --checkpoint models/best.pt
+python -m training.evaluate --data data --splits data/splits.json --model models/lane-following-model.pt
 ```
 
 ## Autonomous dry run
 ```bash
-python -m driving.drive --model models/best.pt --dry-run
+python -m driving.drive --model models/lane-following-model.pt --dry-run
 ```
 The current drive script is dry-run by default. Motor output requires `--enable-motors` and a verified `car/car_adapter.py`. A local command watchdog stops the car if inference/control updates stop.
 Check the printed cycle time in dry-run first; with motors enabled, an independent watchdog stops the car if a control update takes longer than the configured timeout.
 
 For an initial low-throttle motor test, keep the wheels lifted:
 ```bash
-python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05
+python -m driving.drive --model models/lane-following-model.pt --enable-motors --max-throttle 0.05
 ```
 
 ## Design limitations / next improvements

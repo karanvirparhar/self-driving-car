@@ -10,17 +10,27 @@ from driving.drive import ControlWatchdog, parse_args, preprocess_frame
 
 
 class DrivingTests(unittest.TestCase):
-    def test_model_option_and_positional_path_are_supported(self):
+    def test_max_throttle_defaults_to_040_and_rejects_values_above_cap(self):
+        with patch.object(sys, "argv", ["drive"]):
+            self.assertEqual(parse_args()[4], 0.4)
+
+        with patch.object(sys, "argv", ["drive", "--max-throttle", "0.41"]):
+            with self.assertRaisesRegex(ValueError, "no more than 0.4"):
+                parse_args()
+
+    def test_model_option_is_supported(self):
         with patch.object(
             sys, "argv", ["drive", "--model", "models/car.pt", "--enable-motors"]
         ):
             option = parse_args()
-        with patch.object(sys, "argv", ["drive", "models/positional.pt"]):
-            positional = parse_args()
 
         self.assertEqual(option[0], "models/car.pt")
         self.assertTrue(option[3])
-        self.assertEqual(positional[0], "models/positional.pt")
+
+    def test_positional_model_path_is_not_accepted(self):
+        with patch.object(sys, "argv", ["drive", "models/positional.pt"]):
+            with self.assertRaises(SystemExit):
+                parse_args()
 
     def test_checkpoint_option_is_not_accepted(self):
         with patch.object(sys, "argv", ["drive", "--checkpoint", "models/car.pt"]):

@@ -13,17 +13,14 @@ from driving.drive_onnx import ControlWatchdog, parse_args, preprocess_frame
 
 
 class OnnxDriveTests(unittest.TestCase):
-    def test_pytorch_driver_accepts_checkpoint_option_and_positional_path(self):
+    def test_pytorch_driver_accepts_model_option(self):
         with patch.object(
             sys, "argv", ["drive", "--model", "models/car.pt", "--enable-motors"]
         ):
             option = parse_drive_args()
-        with patch.object(sys, "argv", ["drive", "models/positional.pt"]):
-            positional = parse_drive_args()
 
         self.assertEqual(option[0], "models/car.pt")
         self.assertTrue(option[3])
-        self.assertEqual(positional[0], "models/positional.pt")
 
     def test_pytorch_driver_preprocessing_uses_checkpoint_size_and_normalization(self):
         frame = np.full((8, 12, 3), 255, dtype=np.uint8)
@@ -41,12 +38,21 @@ class OnnxDriveTests(unittest.TestCase):
         self.assertEqual(tensor.dtype, np.float32)
         np.testing.assert_array_equal(tensor, np.ones((1, 3, 4, 6), dtype=np.float32))
 
-    def test_cli_defaults_to_mock_safe_throttle(self):
+    def test_cli_defaults_to_model_and_mock_safe_throttle(self):
         with patch.object(sys, "argv", ["drive_onnx"]):
             args = parse_args()
 
+        self.assertEqual(args.model, "models/lane-following-model.onnx")
         self.assertFalse(args.enable_motors)
         self.assertEqual(args.max_throttle, 0.05)
+
+    def test_cli_accepts_model_option(self):
+        with patch.object(
+            sys, "argv", ["drive_onnx", "--model", "models/test.onnx"]
+        ):
+            args = parse_args()
+
+        self.assertEqual(args.model, "models/test.onnx")
 
     def test_watchdog_stops_car_when_control_updates_stall(self):
         class FakeCar:

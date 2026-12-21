@@ -464,6 +464,8 @@ class GamepadMappingTests(unittest.TestCase):
         self.controller.quit_button = 7
         self.controller.record_start_button = 7
         self.controller.record_stop_button = 2
+        self.controller.stop_sign_button = 3
+        self.controller.no_stop_sign_button = 1
         self.controller.menu_drive_button = 0
         self.controller.menu_record_button = 1
         self.controller.joystick = FakeJoystick(

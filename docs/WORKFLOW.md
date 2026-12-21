@@ -7,9 +7,27 @@ This document outlines the complete end-to-end workflow for the self-driving car
 ## Prerequisites
 
 - Waveshare PiRacer AI Kit with Raspberry Pi + CSI camera
-- Battery charged (LiPo balance charged)
-- Wheels lifted (blocks under chassis) for all hardware tests
 - SSH access to Pi from laptop
+
+### Interactive Command Menu
+
+From the project root, run the Bash menu to choose common calibration, camera, gamepad, recording, driving, and training commands:
+
+```bash
+./tools/pitlane.sh
+```
+
+It creates and uses the project `.venv` on first launch (with system packages enabled for Raspberry Pi camera libraries); install the dependencies from the Pi setup steps below if they are not already present. It always uses this project environment, even if another environment is active. Choose **Run autonomously** to start motor-enabled driving; the default `--max-throttle` is `0.40` and can be overridden with `./tools/pitlane.sh --max-throttle VALUE` or at the prompt. That option requires typing `yes`; **Drive to Record** starts without the extra confirmation prompt. Lift the drive wheels for initial tests and keep a physical power disconnect within reach. **Clean up recorded sessions** can prompt before deleting sessions individually or delete all recorded sessions after you type `clear`. The maximum configured throttle is `0.40`. Commands can also be run directly using the examples in the phases below.
+
+### Host Menu (Laptop or PC)
+
+From the project root on your laptop or PC, run:
+
+```bash
+./tools/host_menu.sh
+```
+
+The host menu can copy session folders from the Pi over SSH, prepare a session-level train/validation split and run training plus evaluation, or transfer `models/best.pt` back to the Pi. Set up the host Python environment with `requirements.txt` before building a model. Session copying prompts for the Pi project path; model transfer defaults to `/home/karan/self-driving-car/models/`. The Pi's `config.local.yaml` is left unchanged.
 
 ---
 

@@ -66,15 +66,15 @@ class ControlWatchdog:
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Drive using an ONNX model and ONNX Runtime.")
-    parser.add_argument("model", nargs="?", default="models/best.onnx")
+    parser.add_argument("--model", default="models/lane-following-model.onnx")
     parser.add_argument("--index", type=int, default=0, help="OpenCV camera index")
     parser.add_argument("--dry-run", action="store_true", help="Print controls without moving hardware (default)")
     parser.add_argument("--enable-motors", action="store_true", help="Enable PiRacer motors")
     parser.add_argument("--max-throttle", type=float, default=0.05)
     parser.add_argument("--timeout", type=float, default=0.35)
     args = parser.parse_args()
-    if not 0 < args.max_throttle <= 0.25:
-        parser.error("--max-throttle must be greater than 0 and no more than 0.25.")
+    if not 0 < args.max_throttle <= 0.4:
+        parser.error("--max-throttle must be greater than 0 and no more than 0.4.")
     if args.timeout <= 0:
         parser.error("--timeout must be greater than zero.")
     return args

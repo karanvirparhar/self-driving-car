@@ -7,7 +7,7 @@ camera:
   # Use picamera2 on Raspberry Pi CSI camera; opencv is for V4L2/webcams.
 recording:
   jpeg_quality: 90
-  max_throttle: 0.15
+  max_throttle: 0.4
 gamepad:
   # Reference custom mapping; adjust to the live axes/buttons shown by the calibration page.
   device_index: 0
@@ -20,6 +20,8 @@ gamepad:
   quit_button: 7
   record_start_button: 7
   record_stop_button: 2
+  stop_sign_button: 3
+  no_stop_sign_button: 1
   menu_drive_button: 0
   menu_record_button: 1
 model:
@@ -31,7 +33,7 @@ model:
   throttle_min: -1.0
   throttle_max: 1.0
 safety:
-  max_throttle: 0.15
+  max_throttle: 0.4
   command_timeout_s: 0.35
   max_steering: 0.65
 
@@ -54,4 +56,4 @@ car:
 
   # Normalized output limits (also used by drive.py).
   max_steering: 0.65
-  max_throttle: 0.15
+  max_throttle: 0.4

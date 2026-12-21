@@ -1,4 +1,6 @@
 """Train the driving model."""
+from datetime import datetime
+import shutil
 import sys
 from pathlib import Path
 
@@ -12,6 +14,30 @@ from tqdm import tqdm
 from .dataset import DrivingDataset
 from .model import DrivingCNN
 from config import load_config
+
+
+MODEL_FILENAME = "lane-following-model.pt"
+
+
+def backup_existing_model(model_path):
+    """Keep a timestamped copy of an existing checkpoint before training."""
+    if not model_path.is_file():
+        return None
+
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup_path = model_path.with_name(
+        f"{model_path.stem}.backup-{timestamp}{model_path.suffix}"
+    )
+    counter = 1
+    while backup_path.exists():
+        backup_path = model_path.with_name(
+            f"{model_path.stem}.backup-{timestamp}-{counter}{model_path.suffix}"
+        )
+        counter += 1
+
+    shutil.copy2(model_path, backup_path)
+    print(f"Previous model backed up to {backup_path}")
+    return backup_path
 
 
 def parse_args():
@@ -89,6 +115,8 @@ def main():
     loss_fn = nn.MSELoss()
     out = Path(output)
     out.mkdir(parents=True, exist_ok=True)
+    model_path = out / MODEL_FILENAME
+    backup_existing_model(model_path)
     best = float("inf")
     history = []
     
@@ -110,7 +138,7 @@ def main():
                 "normalization": normalization,
                 "outputs": ["steering", "throttle"],
                 "best_val_loss": best,
-            }, out / "best.pt")
+            }, model_path)
         (out / "history.json").write_text(json.dumps(history, indent=2))
     print(f"Best validation loss: {best:.5f}")
 

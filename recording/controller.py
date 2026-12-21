@@ -10,6 +10,8 @@ class GamepadState(NamedTuple):
     emergency_stop: bool = False
     record_start: bool = False
     record_stop: bool = False
+    record_stop_sign: bool = False
+    record_no_stop_sign: bool = False
     menu_drive: bool = False
     menu_record: bool = False
 
@@ -42,6 +44,8 @@ class GamepadController:
         self.quit_button = int(gamepad_cfg.quit_button)
         self.record_start_button = int(gamepad_cfg.record_start_button)
         self.record_stop_button = int(gamepad_cfg.record_stop_button)
+        self.stop_sign_button = int(gamepad_cfg.stop_sign_button)
+        self.no_stop_sign_button = int(gamepad_cfg.no_stop_sign_button)
         self.menu_drive_button = int(gamepad_cfg.menu_drive_button)
         self.menu_record_button = int(gamepad_cfg.menu_record_button)
         self.device_index = int(gamepad_cfg.device_index)
@@ -50,10 +54,12 @@ class GamepadController:
         if min(
             self.steering_axis, self.throttle_axis,
             self.emergency_stop_button, self.quit_button, self.record_start_button,
-            self.record_stop_button, self.menu_drive_button, self.menu_record_button,
-            self.device_index,
+            self.record_stop_button, self.stop_sign_button, self.no_stop_sign_button,
+            self.menu_drive_button, self.menu_record_button, self.device_index,
         ) < 0:
             raise ValueError("Gamepad axes, buttons, and device index cannot be negative.")
+        if self.stop_sign_button == self.no_stop_sign_button:
+            raise ValueError("Stop-sign and no-stop-sign buttons must be different.")
         self.joystick: Optional[pygame.joystick.Joystick] = None
         self._init_joystick()
     
@@ -110,6 +116,14 @@ class GamepadController:
             self.record_stop_button < self.joystick.get_numbuttons()
             and bool(self.joystick.get_button(self.record_stop_button))
         )
+        record_stop_sign = (
+            self.stop_sign_button < self.joystick.get_numbuttons()
+            and bool(self.joystick.get_button(self.stop_sign_button))
+        )
+        record_no_stop_sign = (
+            self.no_stop_sign_button < self.joystick.get_numbuttons()
+            and bool(self.joystick.get_button(self.no_stop_sign_button))
+        )
         menu_drive = (
             self.menu_drive_button < self.joystick.get_numbuttons()
             and bool(self.joystick.get_button(self.menu_drive_button))
@@ -128,6 +142,8 @@ class GamepadController:
             emergency_stop=emergency_stop,
             record_start=record_start,
             record_stop=record_stop,
+            record_stop_sign=record_stop_sign,
+            record_no_stop_sign=record_no_stop_sign,
             menu_drive=menu_drive,
             menu_record=menu_record,
         )

@@ -339,7 +339,7 @@ class HardwareSession:
             throttle = float(value)
             if axis != "throttle":
                 raise ValueError("axis must be 'steering' or 'throttle'.")
-            if not abs(throttle) <= float(car["max_throttle"]) <= 0.25:
+            if not abs(throttle) <= float(car["max_throttle"]) <= 0.4:
                 raise ValueError("Motor test exceeds the configured max_throttle safety limit.")
 
         with self.lock:
@@ -524,8 +524,8 @@ class CalibrationHandler(BaseHTTPRequestHandler):
             value = float(data[key])
             if not 0.0 < value <= 1.0:
                 raise ValueError(f"{key} must be greater than 0 and no more than 1.")
-            if key == "max_throttle" and value > 0.25:
-                raise ValueError("max_throttle cannot exceed the reference safety cap of 0.25.")
+            if key == "max_throttle" and value > 0.4:
+                raise ValueError("max_throttle cannot exceed the configured safety cap of 0.4.")
             values[key] = value
 
         car.update(values)

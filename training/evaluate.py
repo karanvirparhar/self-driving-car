@@ -13,11 +13,11 @@ from config import load_config
 
 
 def parse_args():
-    """Parse: [--checkpoint models/best.pt] [--batch-size 32] [--data data] [--splits data/splits.json]"""
+    """Parse: [--model models/lane-following-model.pt] [--batch-size 32] [--data data] [--splits data/splits.json]"""
     args = sys.argv[1:]
     
     cfg = load_config()
-    checkpoint = "models/best.pt"
+    model_path = "models/lane-following-model.pt"
     batch_size = 32
     data_dir = "data"
     splits = "data/splits.json"
@@ -25,8 +25,8 @@ def parse_args():
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--checkpoint" and i + 1 < len(args):
-            checkpoint = args[i + 1]
+        if arg == "--model" and i + 1 < len(args):
+            model_path = args[i + 1]
             i += 2
         elif arg == "--batch-size" and i + 1 < len(args):
             batch_size = int(args[i + 1])
@@ -41,17 +41,17 @@ def parse_args():
             print(f"Unknown flag: {arg}")
             sys.exit(1)
     
-    return checkpoint, batch_size, data_dir, splits
+    return model_path, batch_size, data_dir, splits
 
 
 def main():
-    checkpoint, batch_size, data_dir, splits = parse_args()
+    model_path, batch_size, data_dir, splits = parse_args()
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     splits_data = json.loads(Path(splits).read_text())
     ds = DrivingDataset(data_dir, splits_data["val"])
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False)
-    ckpt = torch.load(checkpoint, map_location=device, weights_only=True)
+    ckpt = torch.load(model_path, map_location=device, weights_only=True)
     model = DrivingCNN().to(device)
     model.load_state_dict(ckpt["model_state"])
     model.eval()

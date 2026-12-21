@@ -16,11 +16,11 @@ from config import load_config
 
 
 def parse_args():
-    """Parse: <session_dir> [--checkpoint models/best.pt] [--step 1] [--max-frames 50] [--save output.png]"""
+    """Parse: <session_dir> [--model models/lane-following-model.pt] [--step 1] [--max-frames 50] [--save output.png]"""
     args = sys.argv[1:]
     
     session_dir = None
-    checkpoint = "models/best.pt"
+    model_path = "models/lane-following-model.pt"
     step = 1
     max_frames = 50
     save_path = None
@@ -28,8 +28,8 @@ def parse_args():
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--checkpoint" and i + 1 < len(args):
-            checkpoint = args[i + 1]
+        if arg == "--model" and i + 1 < len(args):
+            model_path = args[i + 1]
             i += 2
         elif arg == "--step" and i + 1 < len(args):
             step = int(args[i + 1])
@@ -52,14 +52,14 @@ def parse_args():
             sys.exit(1)
     
     if session_dir is None:
-        print("Usage: python -m tools.predict_on_session <session_dir> [--checkpoint models/best.pt] [--step 1] [--max-frames 50] [--save output.png]")
+        print("Usage: python -m tools.predict_on_session <session_dir> [--model models/lane-following-model.pt] [--step 1] [--max-frames 50] [--save output.png]")
         sys.exit(1)
     
-    return session_dir, checkpoint, step, max_frames, save_path
+    return session_dir, model_path, step, max_frames, save_path
 
 
 def main():
-    session_dir, checkpoint, step, max_frames, save_path = parse_args()
+    session_dir, model_path, step, max_frames, save_path = parse_args()
     
     session_path = Path(session_dir)
     if not session_path.exists():
@@ -76,7 +76,7 @@ def main():
     
     # Load model
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = torch.load(checkpoint, map_location=device, weights_only=True)
+    ckpt = torch.load(model_path, map_location=device, weights_only=True)
     
     model = DrivingCNN().to(device)
     model.load_state_dict(ckpt["model_state"])
@@ -139,7 +139,7 @@ def main():
     
     # Plot 1: Time series comparison
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    fig.suptitle(f"Session: {session_path.name} | Model: {Path(checkpoint).name}", fontsize=14)
+    fig.suptitle(f"Session: {session_path.name} | Model: {Path(model_path).name}", fontsize=14)
     
     n = len(predictions)
     x_axis = np.arange(n)

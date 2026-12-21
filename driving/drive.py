@@ -79,15 +79,14 @@ def preprocess_frame(frame, image_size, mean, std):
 
 
 def parse_args():
-    """Parse: [--model models/best.pt] [--index 0] [--dry-run] [--enable-motors]"""
+    """Parse: [--model models/lane-following-model.pt] [--index 0] [--dry-run] [--enable-motors]"""
     args = sys.argv[1:]
     
-    model_path = "models/best.pt"
-    model_set = False
+    model_path = "models/lane-following-model.pt"
     index = 0
     dry_run = True
     enable_motors = False
-    max_throttle = 0.10
+    max_throttle = 0.40
     timeout = 0.35
     
     i = 0
@@ -95,7 +94,6 @@ def parse_args():
         arg = args[i]
         if arg == "--model" and i + 1 < len(args):
             model_path = args[i + 1]
-            model_set = True
             i += 2
         elif arg == "--index" and i + 1 < len(args):
             index = int(args[i + 1])
@@ -113,18 +111,13 @@ def parse_args():
         elif arg == "--timeout" and i + 1 < len(args):
             timeout = float(args[i + 1])
             i += 2
-        elif not arg.startswith("-"):
-            if not model_set and model_path == "models/best.pt":
-                model_path = arg
-                model_set = True
-            else:
-                print(f"Unknown argument: {arg}")
-                sys.exit(1)
-            i += 1
         else:
-            print(f"Unknown flag: {arg}")
+            print(f"Unknown argument: {arg}")
             sys.exit(1)
     
+    if not 0 < max_throttle <= 0.4:
+        raise ValueError("--max-throttle must be greater than 0 and no more than 0.4.")
+
     return model_path, index, dry_run, enable_motors, max_throttle, timeout
 
 
@@ -143,6 +136,8 @@ def main():
     
     cfg = load_config()
     cam_cfg = cfg.camera
+    steering_limit = min(0.65, float(cfg.car.max_steering))
+    throttle_limit = min(max_throttle, float(cfg.car.max_throttle))
     image_size = ckpt.get("image_size", [cfg.model.height, cfg.model.width])
     normalization = ckpt.get(
         "normalization",
@@ -162,15 +157,21 @@ def main():
             opencv_index=index,
             rotate_180=cam_cfg.rotate_180,
         )
-        print(f"Model loaded; input size: {image_size}. Motor timeout: {timeout:.2f}s.")
+        print(
+            f"Model loaded; input size: {image_size}. "
+            f"Effective limits: max_steering={steering_limit:.2f} "
+            f"max_throttle={throttle_limit:.2f} "
+            f"(requested max_throttle={max_throttle:.2f}). "
+            f"Motor timeout: {timeout:.2f}s."
+        )
         while True:
             cycle_started = time.monotonic()
             frame = camera.read()
             x = preprocess_frame(frame, image_size, mean, std)
             with torch.no_grad():
                 steering, throttle = model(x).squeeze(0).tolist()
-            steering = max(-0.65, min(0.65, steering))
-            throttle = max(0.0, min(max_throttle, throttle))
+            steering = max(-steering_limit, min(steering_limit, steering))
+            throttle = max(0.0, min(throttle_limit, throttle))
             if enable_motors:
                 if watchdog is None:
                     watchdog = ControlWatchdog(car, timeout)

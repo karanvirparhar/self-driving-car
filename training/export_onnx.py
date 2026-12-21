@@ -98,10 +98,10 @@ def export_checkpoint(checkpoint_path, output_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Export a trained PyTorch driving model to ONNX.")
-    parser.add_argument("--checkpoint", default="models/best.pt")
-    parser.add_argument("--output", default="models/best.onnx")
+    parser.add_argument("--model", default="models/lane-following-model.pt")
+    parser.add_argument("--output", default="models/lane-following-model.onnx")
     args = parser.parse_args()
-    export_checkpoint(args.checkpoint, args.output)
+    export_checkpoint(args.model, args.output)
 
 
 if __name__ == "__main__":

@@ -65,8 +65,8 @@ class CarAdapter(CarInterface):
             raise ValueError("Each PiRacer motor input must use a distinct PCA9685 channel.")
         if not 0 < self.MAX_STEERING <= 1:
             raise ValueError("car.max_steering must be greater than 0 and no more than 1.")
-        if not 0 < self.MAX_THROTTLE <= 0.25:
-            raise ValueError("car.max_throttle must be greater than 0 and no more than 0.25.")
+        if not 0 < self.MAX_THROTTLE <= 0.4:
+            raise ValueError("car.max_throttle must be greater than 0 and no more than 0.4.")
 
         steering_values = (
             self.STEERING_CENTER_PWM, self.STEERING_LEFT_PWM, self.STEERING_RIGHT_PWM

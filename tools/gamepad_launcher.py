@@ -32,7 +32,7 @@ def command_for_action(action):
             "-m",
             "driving.drive",
             "--model",
-            "models/best.pt",
+            "models/lane-following-model.pt",
             "--enable-motors",
             "--max-throttle",
             "0.05",
@@ -69,7 +69,7 @@ def main():
     try:
         print(
             "Gamepad launcher: press B to record (confirms safety check) or "
-            "A to drive models/best.pt. Ctrl+C exits."
+            "A to drive models/lane-following-model.pt. Ctrl+C exits."
         )
         while True:
             controller = GamepadController()

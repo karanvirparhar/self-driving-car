@@ -127,6 +127,8 @@ def main():
     rec_cfg = cfg.recording
     cam_cfg = cfg.camera
     safety_cfg = cfg.safety
+    steering_limit = min(float(safety_cfg.max_steering), float(cfg.car.max_steering))
+    throttle_limit = min(float(rec_cfg.max_throttle), float(cfg.car.max_throttle))
     import pygame
 
     camera = None
@@ -171,6 +173,11 @@ def main():
         print(f"Camera: {camera._backend} | FPS: {cam_cfg.fps}")
         print("Press gamepad Start to begin recording; press X to stop and save.")
         if args.drive:
+            print(
+                f"Drive limits: max_steering={steering_limit:.2f} "
+                f"max_throttle={throttle_limit:.2f}"
+            )
+        if args.drive:
             print("Motor and steering hardware activate only when you move a control.")
         else:
             print("Labels only; use --drive to control the PiRacer while recording.")
@@ -182,8 +189,6 @@ def main():
                     print("X pressed; stopping recording.")
                 break
 
-            steering_limit = min(float(safety_cfg.max_steering), float(cfg.car.max_steering))
-            throttle_limit = min(float(rec_cfg.max_throttle), float(cfg.car.max_throttle))
             steering = max(-steering_limit, min(steering_limit, state.steering))
             throttle = max(-throttle_limit, min(throttle_limit, state.throttle))
             if state.emergency_stop:
@@ -200,6 +205,10 @@ def main():
                 writer.writeheader()
                 recording = True
                 print(f"Recording started: {out}")
+                print(
+                    f"Recorded label limits: max_steering={steering_limit:.2f} "
+                    f"max_throttle={throttle_limit:.2f}"
+                )
 
             if recording:
                 filename = f"{index:09d}.jpg"
