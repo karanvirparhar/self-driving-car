@@ -4,6 +4,7 @@ After=default.target
 
 [Service]
 Type=simple
+# %h is systemd's spelling of "~" — the user's home directory.
 WorkingDirectory=%h/self-driving-car
 ExecStart=%h/self-driving-car/.venv/bin/python -u -m tools.gamepad_launcher
 Restart=on-failure

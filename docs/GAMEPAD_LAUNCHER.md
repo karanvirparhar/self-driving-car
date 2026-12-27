@@ -19,7 +19,7 @@ mkdir -p ~/.config/systemd/user
 cp tools/gamepad-launcher.service ~/.config/systemd/user/
 ```
 
-The unit uses `%h` (the user's home directory) and expects the project at `~/self-driving-car` with its `.venv`. If your project location differs, edit `WorkingDirectory` and `ExecStart` in the copied unit to match your setup.
+The unit assumes the project lives in your home directory at `~/self-driving-car` with its `.venv`. If your username or project location differs, edit `WorkingDirectory` and `ExecStart` in the copied unit to match your setup.
 
 Enable the service and start it now:
 
