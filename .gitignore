@@ -27,5 +27,9 @@ env/
 tools/host_menu.sh
 tools/pitlane.sh
 
+# Local-only docs (personal setup and analysis notes, not committed)
+docs/PI_SETUP.md
+docs/PREDICT_ON_SESSION.md
+
 # Local config (per-car calibration, not committed)
 config.local.yaml
