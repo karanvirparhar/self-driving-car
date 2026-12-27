@@ -36,8 +36,6 @@ def parse_args():
         elif arg == "--index" and i + 1 < len(args):
             index = int(args[i + 1])
             i += 2
-        elif arg == "--camera":
-            i += 2  # skip camera type arg
         else:
             print(f"Unknown flag: {arg}")
             sys.exit(1)

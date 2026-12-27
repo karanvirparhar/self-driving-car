@@ -7,6 +7,8 @@ from pathlib import Path
 import threading
 import yaml
 
+from config import MAX_STEERING_CEILING, MAX_THROTTLE_CEILING
+
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.yaml"
@@ -160,7 +162,7 @@ class HardwareSession:
             except Exception as exc:
                 errors.append(f"direction channel {channel}: {exc}")
         if errors:
-            raise RuntimeError("Could not fully stop PiRacer motors: " + "; ".join(errors))
+            raise RuntimeError("Could not fully stop car motors: " + "; ".join(errors))
 
     def _open_locked(self, car):
         if self.armed:
@@ -339,7 +341,7 @@ class HardwareSession:
             throttle = float(value)
             if axis != "throttle":
                 raise ValueError("axis must be 'steering' or 'throttle'.")
-            if not abs(throttle) <= float(car["max_throttle"]) <= 0.4:
+            if not abs(throttle) <= float(car["max_throttle"]) <= MAX_THROTTLE_CEILING:
                 raise ValueError("Motor test exceeds the configured max_throttle safety limit.")
 
         with self.lock:
@@ -520,12 +522,15 @@ class CalibrationHandler(BaseHTTPRequestHandler):
         ))
         if not low_steer < values["steering_center_pwm"] < high_steer:
             raise ValueError("Steering center must be between the left and right endpoints.")
-        for key in ("max_steering", "max_throttle"):
+        for key, ceiling in (
+            ("max_steering", MAX_STEERING_CEILING),
+            ("max_throttle", MAX_THROTTLE_CEILING),
+        ):
             value = float(data[key])
-            if not 0.0 < value <= 1.0:
-                raise ValueError(f"{key} must be greater than 0 and no more than 1.")
-            if key == "max_throttle" and value > 0.4:
-                raise ValueError("max_throttle cannot exceed the configured safety cap of 0.4.")
+            if not 0.0 < value <= ceiling:
+                raise ValueError(
+                    f"{key} must be greater than 0 and no more than {ceiling}."
+                )
             values[key] = value
 
         car.update(values)

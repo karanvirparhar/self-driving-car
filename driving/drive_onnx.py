@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from car.car_adapter import CarAdapter
 from car.mock_adapter import MockCar
-from config import load_config
+from config import MAX_THROTTLE_CEILING, load_config
 from recording.camera import Camera
 
 
@@ -68,13 +68,14 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Drive using an ONNX model and ONNX Runtime.")
     parser.add_argument("--model", default="models/lane-following-model.onnx")
     parser.add_argument("--index", type=int, default=0, help="OpenCV camera index")
-    parser.add_argument("--dry-run", action="store_true", help="Print controls without moving hardware (default)")
-    parser.add_argument("--enable-motors", action="store_true", help="Enable PiRacer motors")
+    parser.add_argument("--dry-run", action="store_true", help="Print controls without moving hardware")
     parser.add_argument("--max-throttle", type=float, default=0.05)
     parser.add_argument("--timeout", type=float, default=0.35)
     args = parser.parse_args()
-    if not 0 < args.max_throttle <= 0.4:
-        parser.error("--max-throttle must be greater than 0 and no more than 0.4.")
+    if not 0 < args.max_throttle <= MAX_THROTTLE_CEILING:
+        parser.error(
+            f"--max-throttle must be greater than 0 and no more than {MAX_THROTTLE_CEILING}."
+        )
     if args.timeout <= 0:
         parser.error("--timeout must be greater than zero.")
     return args
@@ -135,16 +136,10 @@ def main():
     ):
         raise ValueError("ONNX metadata normalization must contain three means and positive standard deviations.")
 
-    if args.enable_motors:
-        answer = input(
-            "Confirm wheels are lifted, controls are verified, and power can be "
-            "disconnected; type 'yes' to enable motors: "
-        ).strip().lower()
-        if answer != "yes":
-            raise SystemExit("Motor enable cancelled.")
-        car = CarAdapter()
-    else:
+    if args.dry_run:
         car = MockCar()
+    else:
+        car = CarAdapter()
 
     camera = None
     watchdog = None
@@ -157,7 +152,7 @@ def main():
             opencv_index=args.index,
             rotate_180=cam_cfg.rotate_180,
         )
-        if args.enable_motors:
+        if not args.dry_run:
             watchdog = ControlWatchdog(car, args.timeout)
 
         print(f"ONNX model: {model_path} | image: {image_size}")

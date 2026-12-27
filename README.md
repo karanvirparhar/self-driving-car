@@ -3,7 +3,7 @@
 This is an independent Python/PyTorch workflow. It does **not** use DonkeyCar.
 
 ## Hardware
-Target hardware is the Waveshare PiRacer AI Kit (Raspberry Pi + CSI camera, PCA9685 steering output, and onboard TB6612FNG dual-motor H-bridge). The adapter uses the `robot-hat` PCA9685 API for those boards; it is specific to this kit's addresses and motor channels.
+Target hardware is the Waveshare car kit (Raspberry Pi + CSI camera, PCA9685 steering output, and onboard TB6612FNG dual-motor H-bridge). The adapter uses the `robot-hat` PCA9685 API for those boards; it is specific to this kit's addresses and motor channels.
 
 ## Important hardware note
 The project deliberately ships with a **mock hardware adapter** for safe development. The `robot-hat` library must be installed and the steering calibration checked with `python -m tools.calibrate_pwm` before enabling motors. The Waveshare kit has no ESC: its two DC motors are driven by the onboard TB6612FNG H-bridge. Keep the drive wheels lifted during initial hardware tests, use the low configured throttle cap, and keep a physical way to disconnect power.
@@ -16,7 +16,7 @@ The project deliberately ships with a **mock hardware adapter** for safe develop
 5. Copy sessions to your laptop or PC.
 6. Validate/split data, train with `training/train.py`, inspect with `training/evaluate.py`.
 7. Copy `models/lane-following-model.pt` and its config to the Pi.
-8. Test inference first with `--dry-run`; only enable motors after the hardware adapter and safety checks are verified.
+8. Test inference first with `--dry-run` in any driving script; motor mode is the default, so verify the hardware adapter and safety checks before running without it.
 
 ## ONNX Runtime on Raspberry Pi
 Export the trained checkpoint on your laptop or PC, then copy both generated files (`.onnx` and `.json`) to the Pi:
@@ -29,7 +29,7 @@ On the Pi, install the optional ONNX Runtime dependency after the base Pi requir
 pip install -r requirements-pi-onnx.txt
 python -m driving.drive_onnx --model models/lane-following-model.onnx --dry-run
 ```
-Motor control is opt-in with `--enable-motors` and requires typing `yes` at the safety prompt. Keep the wheels lifted for initial tests. ONNX Runtime wheel support depends on the Pi OS, architecture, and Python version; verify installation on the Pi.
+Motors are enabled by default; use `--dry-run` for mock controls. Keep the wheels lifted for initial tests. ONNX Runtime wheel support depends on the Pi OS, architecture, and Python version; verify installation on the Pi.
 
 ## Laptop or PC setup
 
@@ -39,7 +39,7 @@ The training and data tools can be used on a laptop or PC; this Windows/PowerShe
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements-windows.txt
+pip install -r requirements.txt
 ```
 
 ## Raspberry Pi setup
@@ -68,13 +68,15 @@ python -m recording.camera_test
 ```
 
 ## Record
-Start recording directly with:
+Start recording directly with (motors are enabled by default):
 ```bash
-python -m recording.record --drive
+python -m recording.record
 # Or choose an output folder:
-python -m recording.record --drive --output data/session_001
+python -m recording.record --output data/session_001
+# Labels only, without motor control:
+python -m recording.record --dry-run
 ```
-Press gamepad **Start** to begin saving frames and labels; press **X** to stop and save. On the default Xbox mapping, Start is button 7 and X is button 2; configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for another controller. Motor and steering hardware stay inactive until a control moves from its startup position. `--drive` enables manual motor control; keep the area clear, test with wheels lifted first, and keep power disconnect accessible. A watchdog stops the car if control updates stall. Without `--drive`, recording collects labels only.
+Press gamepad **Start** to begin saving frames and labels; press **X** to stop and save. On the default Xbox mapping, Start is button 7 and X is button 2; configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for another controller. Motor and steering hardware stay inactive until a control moves from its startup position. Keep the area clear, test with wheels lifted first, and keep power disconnect accessible. A watchdog stops the car if control updates stall. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release. With `--dry-run`, recording collects labels only.
 
 If the camera is mounted upside down, add `camera: { rotate_180: true }` to `config.local.yaml`. This rotates frames for recording and inference. Keep training images in the same orientation; rotate or recollect older upside-down recordings before combining them with corrected sessions.
 
@@ -88,15 +90,17 @@ Keyboard:
 ## Dataset
 Each session contains:
 - `frames/000000001.jpg`, ...
-- `labels.csv` with `timestamp_ns,frame,steering,throttle,session`
+- `labels.csv` with `frame,steering,throttle`
 
 Steering and throttle labels are normalized to [-1, 1]. Confirm and calibrate the adapter mapping before collecting training data.
 
-Capture images for a stop-sign classifier with:
+Throttle and steering are each capped by a single config value: `car.max_throttle` (default 0.5) and `car.max_steering` (default 0.65) in `config.yaml` — manual recording, autonomous driving, and hardware tests all use them. `--max-throttle` on the driving scripts can only lower the throttle further, never raise it. The absolute ceilings — `MAX_THROTTLE_CEILING = 0.5` and `MAX_STEERING_CEILING = 1.0` — live in `config.py` and validate every configured and requested value; raise them only deliberately, after testing shows the car is trustworthy at higher speeds.
+
+Capture images for a stop-sign classifier with (motors enabled by default for positioning; `--dry-run` captures images only):
 ```bash
 python -m recording.record_stop_sign_data
 ```
-Images are saved under `data/stop-sign-data/stop` and `data/stop-sign-data/no-stop`. Press the configured stop-sign or no-stop gamepad button to save one image; release before capturing another. The default button indices are 3 for stop and 1 for no-stop, configurable with `gamepad.stop_sign_button` and `gamepad.no_stop_sign_button`.
+Images are saved under `data/stop-sign-data/stop` and `data/stop-sign-data/no-stop`. Press the configured stop-sign or no-stop gamepad button to save one image; release before capturing another. The default button indices are 3 for stop and 1 for no-stop, configurable with `gamepad.stop_sign_button` and `gamepad.no_stop_sign_button`. The gamepad steers and drives the car (wheels follow the stick and spring back to straight on release; emergency stop straightens and stops) so you can position it, then press a capture button to save the current view; motor control uses the same watchdog and safety limits as `recording/record.py`, and motors activate only when you move a control.
 
 Validate and split by session:
 ```bash
@@ -113,16 +117,101 @@ Evaluate:
 python -m training.evaluate --data data --splits data/splits.json --model models/lane-following-model.pt
 ```
 
-## Autonomous dry run
+## Stop-sign classifier
+Train the stop/no-stop classifier on the images captured with `recording/record_stop_sign_data`:
 ```bash
-python -m driving.drive --model models/lane-following-model.pt --dry-run
+python -m training.train_stop_sign --data data/stop-sign-data --epochs 20
 ```
-The current drive script is dry-run by default. Motor output requires `--enable-motors` and a verified `car/car_adapter.py`. A local command watchdog stops the car if inference/control updates stop.
-Check the printed cycle time in dry-run first; with motors enabled, an independent watchdog stops the car if a control update takes longer than the configured timeout.
+Images are split randomly (default 20% validation, fixed seed). The best checkpoint is saved to `models/stop-sign-model.pt` with per-epoch history in `models/stop-sign-history.json`; watch validation accuracy there. The classifier is a binary CNN (`training/model.py: StopSignCNN`) trained with `BCEWithLogitsLoss`; the threshold used while driving is configured separately (see below), so pick the threshold after inspecting validation results.
 
-For an initial low-throttle motor test, keep the wheels lifted:
+## Stop-sign-aware driving
+Autonomous mode that stops the car at stop signs and then resumes (motors enabled by default; use `--dry-run` to preview predictions without moving the car):
 ```bash
-python -m driving.drive --model models/lane-following-model.pt --enable-motors --max-throttle 0.05
+python -m driving.drive_stop_aware --lane-model models/lane-following-model.pt --stop-model models/stop-sign-model.pt
+```
+The lane-following model sets steering and throttle each frame; the stop-sign classifier gates the throttle. When the classifier reports a stop sign for `stop_sign.debounce_frames` consecutive frames (probability ≥ `stop_sign.probability_threshold`), the car stops, holds for `stop_sign.hold_seconds`, then resumes; a `stop_sign.cooldown_seconds` cooldown prevents the same sign from re-triggering the stop. Behavior parameters live under `stop_sign:` in `config.yaml`. The same watchdog and safety rules as `driving/drive.py` apply.
+
+### Rollout in increments
+1. **Stop signs only (no obstacle sensor):** collect data, train `models/stop-sign-model.pt`, and drive with `obstacle.enabled: false` in `config.local.yaml`. The obstacle gate is left out entirely, so an unwired sensor can never produce phantom stops; dry runs and motor runs work unchanged.
+2. **Add the sensor:** wire the HC-SR04 (below), set `obstacle.enabled: true`, verify the printed `dist=...cm` with the wheels lifted, then test the stop/creep zones in free space.
+
+## Obstacle collision avoidance
+The same orchestrator (`driving/drive_stop_aware.py`) caps the throttle from an HC-SR04 ultrasonic rangefinder mounted on the front: at or inside `obstacle.stop_cm` the throttle is cut to zero; between `stop_cm` and `obstacle.slow_cm` the car creeps at `obstacle.creep_throttle`; beyond that the lane model's throttle is used unchanged. The obstacle gate is listed last so it outranks the stop-sign gate when both want the same throttle. A missing reading is never treated as an obstacle. Set `obstacle.enabled: false` in `config.local.yaml` until the sensor is wired.
+
+Wire the sensor (BCM pins configurable under `obstacle:` in `config.yaml`):
+- VCC → 5V, GND → GND
+- TRIG → GPIO `obstacle.trig_pin` (default 23)
+- ECHO → GPIO `obstacle.echo_pin` (default 24; the ECHO line is 5V — use a voltage divider (e.g. 1kΩ/2kΩ) to protect the 3.3V Pi pin)
+
+The sensor is only opened in motor mode on a Raspberry Pi (RPi.GPIO); `--dry-run` uses a mock distance sensor.
+
+## Architecture
+
+`driving/drive_stop_aware.py` runs this loop several times per second:
+
+```
+                    ┌──────────────────────────────┐
+                    │           PERCEPTION          │
+                    │                              │
+   Camera ────────► │  Lane CNN (steering+throttle) │──┐
+   (CSI/USB)        │  Stop-sign CNN (stop prob)   │  │
+   HC-SR04 ───────► │  Rangefinder (distance_cm)   │  │
+   (GPIO)           └──────────────────────────────┘  │
+                        │                             │
+                        ▼                             │
+              ┌──────────────────────┐                │
+              │   PerceptionSnapshot │                │
+              │  (stop_prob, dist_cm)│                │
+              └──────────┬───────────┘                │
+                         │  handed to every gate      │
+                         ▼                            ▼
+        ┌─────────────────────────────────────────────────┐
+        │                    GATES                        │
+        │                                                 │
+        │  StopSignGate          ObstacleGate (optional)  │
+        │  debounce → hold →    stop_cm / slow_cm zones   │
+        │  cooldown state machine  from rangefinder       │
+        │                                                 │
+        │  each returns (reason, throttle_cap) or None    │
+        └───────────────────────┬─────────────────────────┘
+                                │
+                                ▼
+                  ┌──────────────────────────┐
+                  │      limit_throttle      │
+                  │  lowest cap wins; gates  │
+                  │  can only REDUCE the    │
+                  │  lane model's throttle   │
+                  └────────────┬─────────────┘
+                               │ final steering + throttled throttle
+                               ▼
+                  ┌──────────────────────────┐
+                  │     ControlWatchdog      │── stalls ──► car.stop()
+                  │  (motors enabled only)    │
+                  └────────────┬─────────────┘
+                               ▼
+                        ┌────────────┐
+                        │  CarAdapter │  steering servo + motors
+                        └────────────┘
+```
+
+Key properties:
+- **Steering always comes from the lane model.** Gates only limit the throttle; they never steer.
+- **Gates can only slow the car down**, never speed it up — a faulty gate degrades to "car stops", never "car runs away".
+- **A missing sensor reading is never an obstacle**, and with `obstacle.enabled: false` the obstacle gate is not constructed at all.
+- **The watchdog is independent of everything above it** — if perception or gating stalls or crashes, the car stops.
+
+## Extending the orchestrator
+Perception results are collected into a `PerceptionSnapshot` (`driving/gates.py`) each cycle. Each capability implements a gate — `update(snapshot) -> (reason, throttle_cap)` or `None` — and `limit_throttle` keeps the lowest cap, so gates can only ever reduce the lane model's throttle. Gates are listed in increasing precedence; the later gate wins ties. Steering always comes from the lane model. To add a new capability (traffic lights, ...): add its perception output to `PerceptionSnapshot`, implement a gate, and register it in `driving/drive_stop_aware.main()`.
+
+## Autonomous driving
+Motors are enabled by default; use `--dry-run` to print predictions without moving the car. A verified `car/car_adapter.py` and a local command watchdog stop the car if inference/control updates stall.
+Check the printed cycle time in dry-run first; in motor mode, an independent watchdog stops the car if a control update takes longer than the configured timeout.
+```bash
+# Dry run first:
+python -m driving.drive --model models/lane-following-model.pt --dry-run
+
+# Motor test (keep the wheels lifted for the first run):
+python -m driving.drive --model models/lane-following-model.pt --max-throttle 0.05
 ```
 
 ## Design limitations / next improvements

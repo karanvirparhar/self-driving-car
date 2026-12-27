@@ -10,9 +10,11 @@ import cv2
 import pygame
 from PIL import Image
 
+from car.car_adapter import CarAdapter
 from config import load_config
 from .camera import Camera
 from .controller import GamepadController
+from .record import DriveControls, MomentarySteering, drive_limits
 
 
 STOP_CLASS = "stop"
@@ -27,6 +29,11 @@ def parse_args():
         "--output",
         default="data/stop-sign-data",
         help="Dataset root directory (default: data/stop-sign-data)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Capture images only; do not enable car motors.",
     )
     return parser.parse_args()
 
@@ -59,7 +66,7 @@ def main():
     cfg = load_config()
     camera_cfg = cfg.camera
     recording_cfg = cfg.recording
-    gamepad_cfg = cfg.gamepad
+    steering_limit, throttle_limit = drive_limits(cfg)
     output_dir = Path(args.output)
     class_dirs = {
         STOP_CLASS: output_dir / STOP_CLASS,
@@ -70,10 +77,12 @@ def main():
 
     camera = None
     controller = None
+    drive_controls = None
     pygame_ready = False
     counts = {STOP_CLASS: 0, NO_STOP_CLASS: 0}
     was_stop_pressed = False
     was_no_stop_pressed = False
+    steering_behavior = MomentarySteering()
     try:
         controller = GamepadController()
         available_buttons = controller.joystick.get_numbuttons()
@@ -82,6 +91,10 @@ def main():
                 "Configured stop-sign capture button is unavailable. "
                 f"Gamepad has {available_buttons} button(s); update "
                 "gamepad.stop_sign_button and gamepad.no_stop_sign_button in config.yaml."
+            )
+        if not args.dry_run:
+            drive_controls = DriveControls(
+                CarAdapter, float(cfg.safety.command_timeout_s)
             )
 
         camera = Camera(
@@ -103,14 +116,36 @@ def main():
             f"Button {controller.stop_sign_button}: stop | "
             f"button {controller.no_stop_sign_button}: no-stop"
         )
-        print(
-            "Each press saves one image; release before capturing the next. "
-            "This tool only records images and does not control motors."
-        )
+        if not args.dry_run:
+            print(
+                "Drive mode: position the car with the gamepad, then press a "
+                "capture button to save an image of the current view. Steering "
+                "follows the stick (release to straighten, like a real car); "
+                "emergency stop straightens the wheels and stops. "
+                f"Limits: max_steering={steering_limit:.2f} "
+                f"max_throttle={throttle_limit:.2f}. Motors activate only when "
+                "you move a control; keep wheels lifted for the first test."
+            )
+        else:
+            print(
+                "Each press saves one image; release before capturing the next. "
+                "Dry run: images only, motors are disabled."
+            )
 
         while True:
             state = controller.get_state()
             frame = camera.read()
+
+            if drive_controls:
+                steering = steering_behavior.update(
+                    state.steering, reset=state.emergency_stop
+                )
+                steering = max(-steering_limit, min(steering_limit, steering))
+                throttle = max(-throttle_limit, min(throttle_limit, state.throttle))
+                if state.emergency_stop:
+                    throttle = 0.0
+                drive_controls.set_controls(steering, throttle)
+
             label = label_for_button_press(
                 state.record_stop_sign,
                 state.record_no_stop_sign,
@@ -141,6 +176,16 @@ def main():
             )
             if state.record_stop_sign and state.record_no_stop_sign:
                 status = "Release both capture buttons; no image saved."
+            if drive_controls:
+                cv2.putText(
+                    preview,
+                    f"steer {steering:+.2f} throttle {throttle:+.2f}",
+                    (10, 84),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55,
+                    (0, 255, 255),
+                    2,
+                )
             cv2.putText(
                 preview,
                 status,
@@ -168,12 +213,20 @@ def main():
     except KeyboardInterrupt:
         print("\nImage capture interrupted.")
     finally:
-        if camera:
-            camera.close()
-        if controller:
-            controller.close()
-        if pygame_ready:
-            pygame.quit()
+        try:
+            if drive_controls:
+                drive_controls.close()
+        finally:
+            try:
+                if camera:
+                    camera.close()
+            finally:
+                try:
+                    if controller:
+                        controller.close()
+                finally:
+                    if pygame_ready:
+                        pygame.quit()
 
     print(
         f"Captured {counts[STOP_CLASS]} stop and "

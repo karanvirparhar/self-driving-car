@@ -42,8 +42,8 @@ def parse_args():
     parser.add_argument("output_dir", nargs="?", help="Output directory (default: timestamped data/session_*)")
     parser.add_argument("--output", dest="output_option", help="Output directory")
     parser.add_argument(
-        "--drive", action="store_true",
-        help="Enable PiRacer motors and drive while recording (requires gamepad)",
+        "--dry-run", action="store_true",
+        help="Collect labels only; do not enable car motors.",
     )
     args = parser.parse_args()
     if args.output_dir and args.output_option:
@@ -101,6 +101,29 @@ class CarWatchdog:
                 self.car.close()
 
 
+class MomentarySteering:
+    """Steering follows the stick directly, like an RC toy car.
+
+    The controller's deadzone already filters resting jitter, so the
+    stick's own spring provides the self-centering: release the stick and
+    the wheels return to straight.
+    """
+
+    def __init__(self):
+        self.value = 0.0
+
+    def update(self, requested: float, reset: bool = False) -> float:
+        self.value = 0.0 if reset else requested
+        return self.value
+
+
+def drive_limits(cfg):
+    """Combined steering/throttle limits for manual gamepad driving."""
+    steering_limit = float(cfg.car.max_steering)
+    throttle_limit = float(cfg.car.max_throttle)
+    return steering_limit, throttle_limit
+
+
 class DriveControls:
     """Open motor hardware only after the operator requests movement."""
 
@@ -126,9 +149,7 @@ def main():
     cfg = load_config()
     rec_cfg = cfg.recording
     cam_cfg = cfg.camera
-    safety_cfg = cfg.safety
-    steering_limit = min(float(safety_cfg.max_steering), float(cfg.car.max_steering))
-    throttle_limit = min(float(rec_cfg.max_throttle), float(cfg.car.max_throttle))
+    steering_limit, throttle_limit = drive_limits(cfg)
     import pygame
 
     camera = None
@@ -139,9 +160,10 @@ def main():
     pygame_ready = False
     index = 0
     recording = False
+    steering_behavior = MomentarySteering()
     out = Path(args.output)
     try:
-        if args.drive:
+        if not args.dry_run:
             print(
                 "Manual drive-and-record mode enabled. Keep the area clear, use "
                 "wheels-raised tests first, and keep power disconnect accessible."
@@ -157,7 +179,7 @@ def main():
             opencv_index=cam_cfg.opencv_index,
             rotate_180=cam_cfg.rotate_180,
         )
-        if args.drive:
+        if not args.dry_run:
             from car.car_adapter import CarAdapter
             watchdog_timeout = float(cfg.safety.command_timeout_s)
             if watchdog_timeout <= 0:
@@ -172,15 +194,14 @@ def main():
 
         print(f"Camera: {camera._backend} | FPS: {cam_cfg.fps}")
         print("Press gamepad Start to begin recording; press X to stop and save.")
-        if args.drive:
+        if not args.dry_run:
             print(
                 f"Drive limits: max_steering={steering_limit:.2f} "
                 f"max_throttle={throttle_limit:.2f}"
             )
-        if args.drive:
             print("Motor and steering hardware activate only when you move a control.")
         else:
-            print("Labels only; use --drive to control the PiRacer while recording.")
+            print("Labels only (dry run); motors are disabled.")
 
         while True:
             state = controller.get_state()
@@ -189,7 +210,10 @@ def main():
                     print("X pressed; stopping recording.")
                 break
 
-            steering = max(-steering_limit, min(steering_limit, state.steering))
+            steering = steering_behavior.update(
+                state.steering, reset=state.emergency_stop
+            )
+            steering = max(-steering_limit, min(steering_limit, steering))
             throttle = max(-throttle_limit, min(throttle_limit, state.throttle))
             if state.emergency_stop:
                 throttle = 0.0

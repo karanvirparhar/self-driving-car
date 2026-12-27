@@ -69,6 +69,11 @@ class Camera:
         """Return RGB frame as numpy array (H, W, 3)."""
         if self._backend == "picamera2":
             frame = self._picam2.capture_array()
+            # Picamera2's "RGB888" format follows the Linux V4L2 naming
+            # convention: the array is actually B, G, R in memory. Swap
+            # the channels so every consumer (PIL saves, previews, model
+            # input) receives true RGB, matching the OpenCV backend.
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         else:
             ok, frame = self._cap.read()
             if not ok:

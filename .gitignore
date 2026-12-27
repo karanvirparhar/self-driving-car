@@ -3,6 +3,8 @@
 
 # Data (recorded sessions - large, not for version control)
 data/
+data-backup/
+data-old/
 
 # Python
 __pycache__/
@@ -21,8 +23,9 @@ env/
 .vscode/
 .idea/
 
-# Documentation (separate folder)
-docs/
+# Local launcher menus (per-machine entry points, not committed)
+tools/host_menu.sh
+tools/pitlane.sh
 
 # Local config (per-car calibration, not committed)
 config.local.yaml

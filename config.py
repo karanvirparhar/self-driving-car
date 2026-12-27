@@ -3,6 +3,14 @@ import yaml
 from pathlib import Path
 
 
+# Hard safety ceiling for throttle anywhere in the project: CLI values,
+# config values, and hardware output are all validated against this.
+# Raise it only deliberately, after testing shows the car is trustworthy
+# at higher speeds; every throttle path imports this constant.
+MAX_THROTTLE_CEILING = 0.5
+MAX_STEERING_CEILING = 1.0
+
+
 class _Namespace:
     """Simple object for attribute access: cfg.camera.width"""
     def __init__(self, **kwargs):

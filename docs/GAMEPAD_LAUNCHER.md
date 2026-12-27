@@ -8,7 +8,7 @@ Run it from the project root on the Raspberry Pi:
 python -m tools.gamepad_launcher
 ```
 
-Press **B** to start manual recording with motor control (`recording.record --drive`), or **A** to start autonomous driving with `models/best.pt` and a 0.05 throttle cap. The default Xbox button indexes are B=1 and A=0. The mapping can be adjusted with `gamepad.menu_record_button` and `gamepad.menu_drive_button` in `config.local.yaml`. Keep the wheels lifted for initial motor tests and keep a physical way to disconnect power.
+Press **B** to start manual recording with motor control (`recording.record`), or **A** to start autonomous driving with `models/best.pt` and a 0.05 throttle cap. The default Xbox button indexes are B=1 and A=0. The mapping can be adjusted with `gamepad.menu_record_button` and `gamepad.menu_drive_button` in `config.local.yaml`. Keep the wheels lifted for initial motor tests and keep a physical way to disconnect power.
 
 ## Auto-start on reboot
 
@@ -19,7 +19,7 @@ mkdir -p ~/.config/systemd/user
 cp tools/gamepad-launcher.service ~/.config/systemd/user/
 ```
 
-The unit defaults to `/home/karan/self-driving-car` and its `.venv`. If your username or project location differs, edit `WorkingDirectory` and `ExecStart` in the copied unit to match your setup.
+The unit uses `%h` (the user's home directory) and expects the project at `~/self-driving-car` with its `.venv`. If your project location differs, edit `WorkingDirectory` and `ExecStart` in the copied unit to match your setup.
 
 Enable the service and start it now:
 

@@ -14,7 +14,7 @@ from training.model import DrivingCNN
 from recording.camera import Camera
 from car.mock_adapter import MockCar
 from car.car_adapter import CarAdapter
-from config import load_config
+from config import MAX_THROTTLE_CEILING, load_config
 
 
 def _handle_shutdown_signal(_signum, _frame):
@@ -79,16 +79,15 @@ def preprocess_frame(frame, image_size, mean, std):
 
 
 def parse_args():
-    """Parse: [--model models/lane-following-model.pt] [--index 0] [--dry-run] [--enable-motors]"""
+    """Parse: [--model models/lane-following-model.pt] [--index 0] [--dry-run]"""
     args = sys.argv[1:]
-    
+
     model_path = "models/lane-following-model.pt"
     index = 0
-    dry_run = True
-    enable_motors = False
+    dry_run = False
     max_throttle = 0.40
     timeout = 0.35
-    
+
     i = 0
     while i < len(args):
         arg = args[i]
@@ -101,10 +100,6 @@ def parse_args():
         elif arg == "--dry-run":
             dry_run = True
             i += 1
-        elif arg == "--enable-motors":
-            enable_motors = True
-            dry_run = False
-            i += 1
         elif arg == "--max-throttle" and i + 1 < len(args):
             max_throttle = float(args[i + 1])
             i += 2
@@ -114,16 +109,18 @@ def parse_args():
         else:
             print(f"Unknown argument: {arg}")
             sys.exit(1)
-    
-    if not 0 < max_throttle <= 0.4:
-        raise ValueError("--max-throttle must be greater than 0 and no more than 0.4.")
 
-    return model_path, index, dry_run, enable_motors, max_throttle, timeout
+    if not 0 < max_throttle <= MAX_THROTTLE_CEILING:
+        raise ValueError(
+            f"--max-throttle must be greater than 0 and no more than {MAX_THROTTLE_CEILING}."
+        )
+
+    return model_path, index, dry_run, max_throttle, timeout
 
 
 def main():
     signal.signal(signal.SIGTERM, _handle_shutdown_signal)
-    model_path, index, dry_run, enable_motors, max_throttle, timeout = parse_args()
+    model_path, index, dry_run, max_throttle, timeout = parse_args()
 
     if timeout <= 0:
         raise ValueError("--timeout must be greater than zero.")
@@ -136,7 +133,7 @@ def main():
     
     cfg = load_config()
     cam_cfg = cfg.camera
-    steering_limit = min(0.65, float(cfg.car.max_steering))
+    steering_limit = float(cfg.car.max_steering)
     throttle_limit = min(max_throttle, float(cfg.car.max_throttle))
     image_size = ckpt.get("image_size", [cfg.model.height, cfg.model.width])
     normalization = ckpt.get(
@@ -146,7 +143,7 @@ def main():
     mean = normalization["mean"]
     std = normalization["std"]
 
-    car = CarAdapter() if enable_motors else MockCar()
+    car = MockCar() if dry_run else CarAdapter()
     camera = None
     watchdog = None
     try:
@@ -172,12 +169,12 @@ def main():
                 steering, throttle = model(x).squeeze(0).tolist()
             steering = max(-steering_limit, min(steering_limit, steering))
             throttle = max(0.0, min(throttle_limit, throttle))
-            if enable_motors:
+            if dry_run:
+                car.set_controls(steering, throttle)
+            else:
                 if watchdog is None:
                     watchdog = ControlWatchdog(car, timeout)
                 watchdog.set_controls(steering, throttle)
-            else:
-                car.set_controls(steering, throttle)
             print(
                 f"prediction steering={steering:+.3f} throttle={throttle:+.3f} "
                 f"cycle={time.monotonic() - cycle_started:.3f}s"

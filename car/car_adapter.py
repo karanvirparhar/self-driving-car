@@ -1,6 +1,6 @@
-"""Hardware adapter for the Waveshare PiRacer AI Kit."""
+"""Hardware adapter for the Waveshare car kit."""
 from .interface import CarInterface
-from config import load_config
+from config import MAX_STEERING_CEILING, MAX_THROTTLE_CEILING, load_config
 
 
 class CarAdapter(CarInterface):
@@ -62,11 +62,15 @@ class CarAdapter(CarInterface):
         if any(not 0 <= channel < 16 for channel in motor_channels):
             raise ValueError("Motor PCA9685 channels must be between 0 and 15.")
         if len(set(motor_channels)) != len(motor_channels):
-            raise ValueError("Each PiRacer motor input must use a distinct PCA9685 channel.")
-        if not 0 < self.MAX_STEERING <= 1:
-            raise ValueError("car.max_steering must be greater than 0 and no more than 1.")
-        if not 0 < self.MAX_THROTTLE <= 0.4:
-            raise ValueError("car.max_throttle must be greater than 0 and no more than 0.4.")
+            raise ValueError("Each car motor input must use a distinct PCA9685 channel.")
+        if not 0 < self.MAX_STEERING <= MAX_STEERING_CEILING:
+            raise ValueError(
+                f"car.max_steering must be greater than 0 and no more than {MAX_STEERING_CEILING}."
+            )
+        if not 0 < self.MAX_THROTTLE <= MAX_THROTTLE_CEILING:
+            raise ValueError(
+                f"car.max_throttle must be greater than 0 and no more than {MAX_THROTTLE_CEILING}."
+            )
 
         steering_values = (
             self.STEERING_CENTER_PWM, self.STEERING_LEFT_PWM, self.STEERING_RIGHT_PWM
@@ -138,7 +142,7 @@ class CarAdapter(CarInterface):
             except Exception as exc:
                 errors.append(f"direction channel {channel}: {exc}")
         if errors:
-            raise RuntimeError("Could not fully stop PiRacer motors: " + "; ".join(errors))
+            raise RuntimeError("Could not fully stop car motors: " + "; ".join(errors))
 
     def close(self) -> None:
         try:

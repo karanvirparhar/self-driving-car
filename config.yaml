@@ -7,7 +7,6 @@ camera:
   # Use picamera2 on Raspberry Pi CSI camera; opencv is for V4L2/webcams.
 recording:
   jpeg_quality: 90
-  max_throttle: 0.4
 gamepad:
   # Reference custom mapping; adjust to the live axes/buttons shown by the calibration page.
   device_index: 0
@@ -32,13 +31,35 @@ model:
   steering_max: 1.0
   throttle_min: -1.0
   throttle_max: 1.0
+stop_sign:
+  # Stop when the classifier probability is at or above this threshold.
+  # The model file is chosen with driving.drive_stop_aware --stop-model.
+  probability_threshold: 0.5
+  # Consecutive stop detections required before triggering the stop.
+  debounce_frames: 3
+  # How long the car stays stopped before resuming.
+  hold_seconds: 2.0
+  # After resuming, ignore stop detections for this long so the same sign
+  # is not processed twice.
+  cooldown_seconds: 3.0
+obstacle:
+  # Set to false until the HC-SR04 is wired; the obstacle gate is then
+  # left out entirely so an unwired sensor cannot produce phantom stops.
+  enabled: false
+  # HC-SR04 wiring (BCM pin numbers); only used when the obstacle gate is
+  # enabled and the driving script runs in motor mode (not --dry-run).
+  trig_pin: 23
+  echo_pin: 24
+  # Full stop when the nearest obstacle is at or inside this distance.
+  stop_cm: 40
+  # Creep at obstacle.creep_throttle between stop_cm and this distance.
+  slow_cm: 80
+  creep_throttle: 0.02
 safety:
-  max_throttle: 0.4
   command_timeout_s: 0.35
-  max_steering: 0.65
 
 car:
-  # Waveshare PiRacer AI Kit: steering PCA9685 at 0x40, TB6612FNG driver at 0x60.
+  # Waveshare car kit: steering PCA9685 at 0x40, TB6612FNG driver at 0x60.
   # PWM values are PCA9685 counts; per-car calibration belongs in config.local.yaml.
   steering_driver_address: 64
   steering_channel: 0
@@ -54,6 +75,8 @@ car:
   right_motor_in2_channel: 2
   right_motor_pwm_channel: 0
 
-  # Normalized output limits (also used by drive.py).
+  # Normalized output limits; car.max_steering and car.max_throttle are the
+  # single caps for every mode (recording, driving, tests) and must not
+  # exceed MAX_STEERING_CEILING / MAX_THROTTLE_CEILING in config.py.
   max_steering: 0.65
-  max_throttle: 0.4
+  max_throttle: 0.5

@@ -24,7 +24,6 @@ def command_for_action(action):
             sys.executable,
             "-m",
             "recording.record",
-            "--drive",
         ]
     if action == "drive":
         return [
@@ -33,7 +32,6 @@ def command_for_action(action):
             "driving.drive",
             "--model",
             "models/lane-following-model.pt",
-            "--enable-motors",
             "--max-throttle",
             "0.05",
         ]

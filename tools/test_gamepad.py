@@ -47,7 +47,7 @@ def test_gamepad_input(controller):
 
 
 def test_gamepad_with_hardware(controller):
-    """Test gamepad controlling PiRacer steering and DC motors."""
+    """Test gamepad controlling car steering and DC motors."""
     from car.car_adapter import CarAdapter
     import time
 

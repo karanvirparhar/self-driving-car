@@ -12,7 +12,6 @@ class GamepadLauncherTests(unittest.TestCase):
                 sys.executable,
                 "-m",
                 "recording.record",
-                "--drive",
             ],
         )
 
@@ -25,7 +24,6 @@ class GamepadLauncherTests(unittest.TestCase):
                 "driving.drive",
                 "--model",
                 "models/lane-following-model.pt",
-                "--enable-motors",
                 "--max-throttle",
                 "0.05",
             ],

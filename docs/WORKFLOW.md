@@ -6,7 +6,7 @@ This document outlines the complete end-to-end workflow for the self-driving car
 
 ## Prerequisites
 
-- Waveshare PiRacer AI Kit with Raspberry Pi + CSI camera
+- Waveshare car kit with Raspberry Pi + CSI camera
 - SSH access to Pi from laptop
 
 ### Interactive Command Menu
@@ -17,7 +17,7 @@ From the project root, run the Bash menu to choose common calibration, camera, g
 ./tools/pitlane.sh
 ```
 
-It creates and uses the project `.venv` on first launch (with system packages enabled for Raspberry Pi camera libraries); install the dependencies from the Pi setup steps below if they are not already present. It always uses this project environment, even if another environment is active. Choose **Run autonomously** to start motor-enabled driving; the default `--max-throttle` is `0.40` and can be overridden with `./tools/pitlane.sh --max-throttle VALUE` or at the prompt. That option requires typing `yes`; **Drive to Record** starts without the extra confirmation prompt. Lift the drive wheels for initial tests and keep a physical power disconnect within reach. **Clean up recorded sessions** can prompt before deleting sessions individually or delete all recorded sessions after you type `clear`. The maximum configured throttle is `0.40`. Commands can also be run directly using the examples in the phases below.
+It creates and uses the project `.venv` on first launch (with system packages enabled for Raspberry Pi camera libraries); install the dependencies from the Pi setup steps below if they are not already present. It always uses this project environment, even if another environment is active. Choose **Run autonomously** to start motor-enabled driving; the default `--max-throttle` is `0.40` and can be overridden with `./tools/pitlane.sh --max-throttle VALUE` or at the prompt. That option requires typing `yes`; **Drive to Record** starts without the extra confirmation prompt. Lift the drive wheels for initial tests and keep a physical power disconnect within reach. **Clean up recorded sessions** can prompt before deleting sessions individually or delete all recorded sessions after you type `clear`. The throttle ceiling is `MAX_THROTTLE_CEILING` in `config.py` (0.5), and `car.max_throttle` in `config.yaml` caps every mode. Commands can also be run directly using the examples in the phases below.
 
 ### Host Menu (Laptop or PC)
 
@@ -27,7 +27,7 @@ From the project root on your laptop or PC, run:
 ./tools/host_menu.sh
 ```
 
-The host menu can copy session folders from the Pi over SSH, prepare a session-level train/validation split and run training plus evaluation, or transfer `models/best.pt` back to the Pi. Set up the host Python environment with `requirements.txt` before building a model. Session copying prompts for the Pi project path; model transfer defaults to `/home/karan/self-driving-car/models/`. The Pi's `config.local.yaml` is left unchanged.
+The host menu can copy session folders from the Pi over SSH, prepare a session-level train/validation split and run training plus evaluation, or transfer `models/best.pt` back to the Pi. Set up the host Python environment with `requirements.txt` before building a model. Session copying prompts for the Pi SSH target and project path (default `~/self-driving-car`); model transfer defaults to `~/self-driving-car/models/`. The Pi's `config.local.yaml` is left unchanged.
 
 ---
 
@@ -49,8 +49,8 @@ sudo apt update && sudo apt install -y \
 sudo raspi-config nonint do_i2c 0
 sudo reboot
 
-# Clone repo
-git clone https://github.com/karanvirparhar/self-driving-car.git
+# Clone repo (replace <YOUR_GITHUB_USER> with the repository owner)
+git clone https://github.com/<YOUR_GITHUB_USER>/self-driving-car.git
 cd self-driving-car
 
 # Python environment
@@ -59,7 +59,7 @@ source .venv/bin/activate
 pip install --no-cache-dir -r requirements-pi.txt
 
 # Verify camera
-python -m recording.camera_test --camera picamera2
+python -m recording.camera_test
 # Should output: "Saved camera-test.jpg (240, 320, 3)"
 ```
 
@@ -128,15 +128,37 @@ python -m tools.test_gamepad --hardware
 
 ```bash
 # Start recording directly with the gamepad Start button; press X to stop/save.
-python -m recording.record --drive
+python -m recording.record
 
 # Or choose an output folder
-python -m recording.record --drive --output data/my_track_lap1
+python -m recording.record --output data/my_track_lap1
+
+# Labels only, without motor control
+python -m recording.record --dry-run
 ```
 
-Recording waits for Start before creating the session and saving frames. Press X to stop recording and save; Ctrl+C also stops and saves. On the default Xbox mapping, Start is button 7 and X is button 2. Configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for a different controller. Release controls before launching; the controller treats each axis position at startup as neutral, including trigger axes resting at an endpoint. In `--drive` mode, motor and steering hardware remain inactive until a control moves from that startup position. `--drive` explicitly enables manual motor control; start with wheels lifted and keep the emergency-stop button and power disconnect ready. The emergency-stop button sets throttle to zero; a watchdog stops the car if control updates stall.
+Recording waits for Start before creating the session and saving frames. Press X to stop recording and save; Ctrl+C also stops and saves. On the default Xbox mapping, Start is button 7 and X is button 2. Configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for a different controller. Release controls before launching; the controller treats each axis position at startup as neutral, including trigger axes resting at an endpoint. Motor mode is the default: motor and steering hardware remain inactive until a control moves from that startup position. Start with wheels lifted and keep the emergency-stop button and power disconnect ready. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release, and the stick's deadzone filters resting jitter. The emergency-stop button sets throttle to zero and straightens the wheels; a watchdog stops the car if control updates stall.
 
-The session is saved under `data/` with `frames/` and `labels.csv`. Without `--drive`, the recorder saves frames and control labels without moving the car.
+The session is saved under `data/` with `frames/` and `labels.csv`. With `--dry-run`, the recorder saves frames and control labels without moving the car.
+
+### Phase 3b: Stop-Sign Data Capture (Pi)
+
+Capture still images for the stop/no-stop classifier (motors enabled by default so you can drive the car into position; `--dry-run` captures images only):
+```bash
+python -m recording.record_stop_sign_data
+```
+Images land in `data/stop-sign-data/stop` and `data/stop-sign-data/no-stop`. Press the configured stop-sign gamepad button (default 3) when a stop sign is visible and the no-stop button (default 1) when it is not; one image per press. The gamepad steers and drives the car (wheels follow the stick and spring back to straight on release; the emergency-stop button straightens the wheels and stops), so you can drive to a spot, aim, and tap a capture button; motors activate only when you move a control, with the same watchdog as the recorder. Capture a few hundred images per class across different distances, angles, and lighting for a usable classifier. Copy `data/stop-sign-data/` to the laptop alongside the driving sessions.
+
+### Phase 5b: Stop-Sign Classifier Training (Laptop)
+
+Train the binary stop-sign classifier and verify validation accuracy:
+```bash
+python -m training.train_stop_sign --data data/stop-sign-data --epochs 20
+```
+The best checkpoint is saved to `models/stop-sign-model.pt` (previous ones are backed up), with per-epoch metrics in `models/stop-sign-history.json`. Target near-100% validation accuracy on a balanced dataset; collect more data if it plateaus lower. Copy the checkpoint to the Pi:
+```bash
+scp models/stop-sign-model.pt pi@<PI_IP>:~/self-driving-car/models/
+```
 
 ---
 
@@ -205,9 +227,9 @@ python -m training.train --data my_data --output my_models --splits my_splits.js
 **Output:** `models/`
 ```
 models/
-├── best.pt          # Best validation loss
-├── history.json     # Per-epoch train/val loss
-└── checkpoint_epochXX.pt  # Periodic (if enabled)
+├── lane-following-model.pt   # Best validation loss (lane model)
+├── history.json              # Per-epoch train/val loss (lane model)
+└── stop-sign-model.pt        # Stop-sign classifier (from training.train_stop_sign)
 ```
 
 **Monitor:** Validation loss should decrease then plateau.
@@ -219,7 +241,7 @@ models/
 ### 6a. Quantitative Metrics
 
 ```bash
-python -m training.evaluate --checkpoint models/best.pt
+python -m training.evaluate --model models/best.pt
 ```
 
 **Output:**
@@ -236,7 +258,7 @@ Validation throttle MAE: 0.0421  RMSE: 0.0589
 
 ```bash
 # Generate evaluation plots
-python -m tools.predict_on_session data/session_... --checkpoint models/best.pt --save eval.png
+python -m tools.predict_on_session data/session_... --model models/best.pt --save eval.png
 ```
 
 **Outputs:**
@@ -252,7 +274,7 @@ python -m tools.predict_on_session data/session_... --checkpoint models/best.pt 
 
 ```bash
 # Quick scan (every 10th frame, max 20)
-python -m tools.predict_on_session data/session_... --checkpoint models/best.pt --step 10 --max-frames 20 --save quick_eval.png
+python -m tools.predict_on_session data/session_... --model models/best.pt --step 10 --max-frames 20 --save quick_eval.png
 ```
 
 ---
@@ -341,31 +363,42 @@ python -m driving.drive --model models/best.pt --dry-run
 
 ### 8b. Motor Test (Wheels Lifted)
 ```bash
-python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05
+python -m driving.drive --model models/best.pt --max-throttle 0.05
 ```
 
 ### 8c. Tethered (Wheels Down, You Hold Safety Line)
 ```bash
-python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.08
+python -m driving.drive --model models/best.pt --max-throttle 0.08
 ```
 
 ### 8d. Free Run (Large Safe Area)
 ```bash
-python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.10
+python -m driving.drive --model models/best.pt --max-throttle 0.10
 ```
+
+### 8e. Stop-Sign-Aware Autonomous Run
+Drive with the lane-following model while stopping at stop signs. Train the stop-sign classifier first (see Phase 3b), then:
+```bash
+python -m driving.drive_stop_aware --lane-model models/lane-following-model.pt \
+    --stop-model models/stop-sign-model.pt --dry-run
+# Watch "stop_prob" and the limiting reason in the output before the motor run.
+python -m driving.drive_stop_aware --lane-model models/lane-following-model.pt \
+    --stop-model models/stop-sign-model.pt --max-throttle 0.05
+```
+The lane model supplies steering and throttle each frame; the stop-sign classifier gates the throttle. A stop triggers after `stop_sign.debounce_frames` consecutive detections at or above `stop_sign.probability_threshold`; the car then holds for `stop_sign.hold_seconds` and resumes, ignoring further detections for `stop_sign.cooldown_seconds` so one sign is not processed twice. The HC-SR04 obstacle gate runs alongside: at or inside `obstacle.stop_cm` the throttle is cut, and up to `obstacle.slow_cm` the car creeps at `obstacle.creep_throttle`. Obstacle avoidance has the highest priority and overrides stop-sign decisions. Tune these under `stop_sign:` and `obstacle:` in `config.yaml` after inspecting the printed probabilities and distances.
 
 ### ONNX Runtime on Raspberry Pi
 Export the checkpoint on the laptop, then copy both generated files to the Pi:
 ```bash
-python -m training.export_onnx --checkpoint models/best.pt --output models/best.onnx
-scp models/best.onnx models/best.json karan@<PI_IP>:~/self-driving-car/models/
+python -m training.export_onnx --model models/best.pt --output models/best.onnx
+scp models/best.onnx models/best.json <PI_USER>@<PI_IP>:~/self-driving-car/models/
 ```
 On the Pi:
 ```bash
 pip install -r requirements-pi-onnx.txt
-python -m driving.drive_onnx models/best.onnx --dry-run
+python -m driving.drive_onnx --model models/best.onnx --dry-run
 ```
-The ONNX driver does not require PyTorch. It defaults to mock controls; `--enable-motors` requires typing `yes` and has a control watchdog. Check ONNX Runtime compatibility with the Pi's OS, architecture, and Python version.
+The ONNX driver does not require PyTorch. It defaults to motor mode and requires typing `yes` at the safety prompt; `--dry-run` uses mock controls. Check ONNX Runtime compatibility with the Pi's OS, architecture, and Python version.
 
 ---
 
@@ -384,11 +417,15 @@ The ONNX driver does not require PyTorch. It defaults to mock controls; `--enabl
 | Review Session | `python -m tools.view_session data/session_...` | Laptop |
 | Split Data | `python -m training.prepare_data --val-fraction 0.2` | Laptop |
 | Train | `python -m training.train --epochs 50` | Laptop |
-| Evaluate | `python -m training.evaluate --checkpoint models/best.pt` | Laptop |
-| Visualize Preds | `python -m tools.predict_on_session data/session_... --checkpoint models/best.pt` | Laptop |
+| Evaluate | `python -m training.evaluate --model models/best.pt` | Laptop |
+| Visualize Preds | `python -m tools.predict_on_session data/session_... --model models/best.pt` | Laptop |
 | Copy Model to Pi | `scp models/best.pt pi@<PI_IP>:~/self-driving-car/models/` | Laptop |
 | Dry Run | `python -m driving.drive --model models/best.pt --dry-run` | Pi |
-| Motor Test | `python -m driving.drive --model models/best.pt --enable-motors --max-throttle 0.05` | Pi (lifted) |
+| Motor Test | `python -m driving.drive --model models/best.pt --max-throttle 0.05` | Pi (lifted) |
+| Stop-Sign Data | `python -m recording.record_stop_sign_data` | Pi |
+| Train Stop-Sign Model | `python -m training.train_stop_sign --data data/stop-sign-data` | Laptop |
+| Stop-Aware Dry Run | `python -m driving.drive_stop_aware --dry-run` | Pi |
+| Stop-Aware Motor Test | `python -m driving.drive_stop_aware --max-throttle 0.05` | Pi (lifted) |
 
 ---
 
@@ -399,7 +436,7 @@ The ONNX driver does not require PyTorch. It defaults to mock controls; `--enabl
 | Calibration | Wheels **lifted** |
 | Gamepad HW test | Wheels **lifted** |
 | Recording | Human driving, kill switch ready |
-| Dry run | `--dry-run` flag (default) |
+| Dry run | `--dry-run` flag |
 | First motor test | Wheels **lifted**, `--max-throttle 0.05` |
 | Tethered | You hold physical tether |
 | Free run | Large clear area, kill switch in hand |
@@ -419,7 +456,8 @@ self-driving-car/
 │   ├── session_20261128_150000/
 │   └── splits.json
 ├── models/
-│   ├── best.pt
+│   ├── lane-following-model.pt
+│   ├── stop-sign-model.pt
 │   └── history.json
 ├── tools/
 │   ├── calibrate_pwm.py
@@ -436,7 +474,7 @@ self-driving-car/
 | Issue | Check |
 |-------|-------|
 | Servo buzzing | PWM calibration off → re-run calibrate_pwm |
-| Motor won't spin | ESC not armed / throttle neutral wrong |
+| Motor won't spin | Check TB6612FNG wiring/channels and throttle value in `tools.test_gamepad --hardware` |
 | Pi reboots under load | Battery voltage sag / BEC issue |
 | Model predicts zeros | Check `--dry-run` predictions first |
 | High MAE | More data / better calibration / more epochs |

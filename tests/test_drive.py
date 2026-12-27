@@ -6,26 +6,36 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
+from config import MAX_THROTTLE_CEILING
 from driving.drive import ControlWatchdog, parse_args, preprocess_frame
 
 
 class DrivingTests(unittest.TestCase):
-    def test_max_throttle_defaults_to_040_and_rejects_values_above_cap(self):
+    def test_max_throttle_defaults_and_rejects_values_above_ceiling(self):
         with patch.object(sys, "argv", ["drive"]):
-            self.assertEqual(parse_args()[4], 0.4)
+            self.assertEqual(parse_args()[3], 0.4)
 
-        with patch.object(sys, "argv", ["drive", "--max-throttle", "0.41"]):
-            with self.assertRaisesRegex(ValueError, "no more than 0.4"):
+        over = str(MAX_THROTTLE_CEILING + 0.01)
+        with patch.object(sys, "argv", ["drive", "--max-throttle", over]):
+            with self.assertRaisesRegex(ValueError, f"no more than {MAX_THROTTLE_CEILING}"):
                 parse_args()
+
+    def test_motors_are_enabled_by_default(self):
+        with patch.object(sys, "argv", ["drive"]):
+            self.assertFalse(parse_args()[2])  # dry_run
+
+    def test_dry_run_flag_disables_motors(self):
+        with patch.object(sys, "argv", ["drive", "--dry-run"]):
+            self.assertTrue(parse_args()[2])
 
     def test_model_option_is_supported(self):
         with patch.object(
-            sys, "argv", ["drive", "--model", "models/car.pt", "--enable-motors"]
+            sys, "argv", ["drive", "--model", "models/car.pt"]
         ):
             option = parse_args()
 
         self.assertEqual(option[0], "models/car.pt")
-        self.assertTrue(option[3])
+        self.assertFalse(option[2])
 
     def test_positional_model_path_is_not_accepted(self):
         with patch.object(sys, "argv", ["drive", "models/positional.pt"]):
