@@ -135,9 +135,12 @@ python -m recording.record --output data/my_track_lap1
 
 # Labels only, without motor control
 python -m recording.record --dry-run
+
+# Cap this session's throttle below car.max_throttle
+python -m recording.record --max-throttle 0.2
 ```
 
-Recording waits for Start before creating the session and saving frames. Press X to stop recording and save; Ctrl+C also stops and saves. On the default Xbox mapping, Start is button 7 and X is button 2. Configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for a different controller. Release controls before launching; the controller treats each axis position at startup as neutral, including trigger axes resting at an endpoint. Motor mode is the default: motor and steering hardware remain inactive until a control moves from that startup position. Start with wheels lifted and keep the emergency-stop button and power disconnect ready. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release, and the stick's deadzone filters resting jitter. The emergency-stop button sets throttle to zero and straightens the wheels; a watchdog stops the car if control updates stall.
+Recording waits for Start before creating the session and saving frames. Press X to stop recording and save; Ctrl+C also stops and saves. On the default Xbox mapping, Start is button 7 and X is button 2. Configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for a different controller. Release controls before launching; the controller treats each axis position at startup as neutral, including trigger axes resting at an endpoint. Motor mode is the default: motor and steering hardware remain inactive until a control moves from that startup position. Start with wheels lifted and keep the emergency-stop button and power disconnect ready. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release, and the stick's deadzone filters resting jitter. The emergency-stop button sets throttle to zero and straightens the wheels; a watchdog stops the car if control updates stall. `--max-throttle` can only lower the throttle below the configured `car.max_throttle` for one session.
 
 The session is saved under `data/` with `frames/` and `labels.csv`. With `--dry-run`, the recorder saves frames and control labels without moving the car.
 

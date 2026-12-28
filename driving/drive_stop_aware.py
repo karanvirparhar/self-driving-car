@@ -195,7 +195,7 @@ def parse_args():
     parser.add_argument("--index", type=int, default=0, help="OpenCV camera index")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print controls without moving hardware")
-    parser.add_argument("--max-throttle", type=float, default=0.05)
+    parser.add_argument("--max-throttle", type=float, default=0.40)
     parser.add_argument("--timeout", type=float, default=0.35)
     args = parser.parse_args()
     if not 0 < args.max_throttle <= MAX_THROTTLE_CEILING:

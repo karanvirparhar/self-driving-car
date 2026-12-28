@@ -15,7 +15,7 @@ import time
 
 from .camera import Camera
 from .controller import GamepadController, create_controller
-from config import load_config
+from config import MAX_THROTTLE_CEILING, load_config
 
 
 def _handle_shutdown_signal(_signum, _frame):
@@ -45,9 +45,18 @@ def parse_args():
         "--dry-run", action="store_true",
         help="Collect labels only; do not enable car motors.",
     )
+    parser.add_argument(
+        "--max-throttle", type=float, default=None,
+        help="Cap throttle for this session below car.max_throttle "
+             "(default: car.max_throttle from config.yaml).",
+    )
     args = parser.parse_args()
     if args.output_dir and args.output_option:
         parser.error("specify the output directory either positionally or with --output, not both")
+    if args.max_throttle is not None and not 0 < args.max_throttle <= MAX_THROTTLE_CEILING:
+        parser.error(
+            f"--max-throttle must be greater than 0 and no more than {MAX_THROTTLE_CEILING}."
+        )
     args.output = args.output_option or args.output_dir
     if args.output is None:
         args.output = f"data/session_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -117,10 +126,16 @@ class MomentarySteering:
         return self.value
 
 
-def drive_limits(cfg):
-    """Combined steering/throttle limits for manual gamepad driving."""
+def drive_limits(cfg, max_throttle=None):
+    """Combined steering/throttle limits for manual gamepad driving.
+
+    max_throttle optionally caps this session's throttle below the
+    configured car.max_throttle; it can never raise it.
+    """
     steering_limit = float(cfg.car.max_steering)
     throttle_limit = float(cfg.car.max_throttle)
+    if max_throttle is not None:
+        throttle_limit = min(max_throttle, throttle_limit)
     return steering_limit, throttle_limit
 
 
@@ -149,7 +164,7 @@ def main():
     cfg = load_config()
     rec_cfg = cfg.recording
     cam_cfg = cfg.camera
-    steering_limit, throttle_limit = drive_limits(cfg)
+    steering_limit, throttle_limit = drive_limits(cfg, args.max_throttle)
     import pygame
 
     camera = None

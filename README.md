@@ -75,8 +75,10 @@ python -m recording.record
 python -m recording.record --output data/session_001
 # Labels only, without motor control:
 python -m recording.record --dry-run
+# Cap this session's throttle below car.max_throttle:
+python -m recording.record --max-throttle 0.2
 ```
-Press gamepad **Start** to begin saving frames and labels; press **X** to stop and save. On the default Xbox mapping, Start is button 7 and X is button 2; configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for another controller. Motor and steering hardware stay inactive until a control moves from its startup position. Keep the area clear, test with wheels lifted first, and keep power disconnect accessible. A watchdog stops the car if control updates stall. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release. With `--dry-run`, recording collects labels only.
+Press gamepad **Start** to begin saving frames and labels; press **X** to stop and save. On the default Xbox mapping, Start is button 7 and X is button 2; configure `gamepad.record_start_button` and `gamepad.record_stop_button` in `config.local.yaml` for another controller. Motor and steering hardware stay inactive until a control moves from its startup position. Keep the area clear, test with wheels lifted first, and keep power disconnect accessible. A watchdog stops the car if control updates stall. Gamepad driving steers like an RC toy car: the wheels follow the stick and spring back to straight on release. `--max-throttle` can only lower the throttle below the configured `car.max_throttle`. With `--dry-run`, recording collects labels only.
 
 If the camera is mounted upside down, add `camera: { rotate_180: true }` to `config.local.yaml`. This rotates frames for recording and inference. Keep training images in the same orientation; rotate or recollect older upside-down recordings before combining them with corrected sessions.
 
@@ -94,9 +96,9 @@ Each session contains:
 
 Steering and throttle labels are normalized to [-1, 1]. Confirm and calibrate the adapter mapping before collecting training data.
 
-Throttle and steering are each capped by a single config value: `car.max_throttle` (default 0.5) and `car.max_steering` (default 0.65) in `config.yaml` — manual recording, autonomous driving, and hardware tests all use them. `--max-throttle` on the driving scripts can only lower the throttle further, never raise it. The absolute ceilings — `MAX_THROTTLE_CEILING = 0.5` and `MAX_STEERING_CEILING = 1.0` — live in `config.py` and validate every configured and requested value; raise them only deliberately, after testing shows the car is trustworthy at higher speeds.
+Throttle and steering are each capped by a single config value: `car.max_throttle` (default 0.5) and `car.max_steering` (default 0.65) in `config.yaml` — manual recording, autonomous driving, and hardware tests all use them. `--max-throttle` on the driving and recording scripts can only lower the throttle below the configured cap for one run, never raise it. The absolute ceilings — `MAX_THROTTLE_CEILING = 0.5` and `MAX_STEERING_CEILING = 1.0` — live in `config.py` and validate every configured and requested value; raise them only deliberately, after testing shows the car is trustworthy at higher speeds.
 
-Capture images for a stop-sign classifier with (motors enabled by default for positioning; `--dry-run` captures images only):
+Capture images for a stop-sign classifier with (motors enabled by default for positioning; `--dry-run` captures images only; `--max-throttle` caps the session like in `recording/record.py`):
 ```bash
 python -m recording.record_stop_sign_data
 ```
@@ -129,7 +131,7 @@ Autonomous mode that stops the car at stop signs and then resumes (motors enable
 ```bash
 python -m driving.drive_stop_aware --lane-model models/lane-following-model.pt --stop-model models/stop-sign-model.pt
 ```
-The lane-following model sets steering and throttle each frame; the stop-sign classifier gates the throttle. When the classifier reports a stop sign for `stop_sign.debounce_frames` consecutive frames (probability ≥ `stop_sign.probability_threshold`), the car stops, holds for `stop_sign.hold_seconds`, then resumes; a `stop_sign.cooldown_seconds` cooldown prevents the same sign from re-triggering the stop. Behavior parameters live under `stop_sign:` in `config.yaml`. The same watchdog and safety rules as `driving/drive.py` apply.
+The lane-following model sets steering and throttle each frame; the stop-sign classifier gates the throttle. When the classifier reports a stop sign for `stop_sign.debounce_frames` consecutive frames (probability ≥ `stop_sign.probability_threshold`), the car stops, holds for `stop_sign.hold_seconds`, then resumes; a `stop_sign.cooldown_seconds` cooldown prevents the same sign from re-triggering the stop. Behavior parameters live under `stop_sign:` in `config.yaml`, and `--max-throttle` (default 0.40) can lower the session's cap further. The same watchdog and safety rules as `driving/drive.py` apply.
 
 ### Rollout in increments
 1. **Stop signs only (no obstacle sensor):** collect data, train `models/stop-sign-model.pt`, and drive with `obstacle.enabled: false` in `config.local.yaml`. The obstacle gate is left out entirely, so an unwired sensor can never produce phantom stops; dry runs and motor runs work unchanged.

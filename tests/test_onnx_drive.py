@@ -44,7 +44,7 @@ class OnnxDriveTests(unittest.TestCase):
 
         self.assertEqual(args.model, "models/lane-following-model.onnx")
         self.assertFalse(args.dry_run)
-        self.assertEqual(args.max_throttle, 0.05)
+        self.assertEqual(args.max_throttle, 0.40)
 
     def test_cli_dry_run_selects_mock_controls(self):
         with patch.object(sys, "argv", ["drive_onnx", "--dry-run"]):

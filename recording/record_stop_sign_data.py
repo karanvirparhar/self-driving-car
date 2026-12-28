@@ -11,7 +11,7 @@ import pygame
 from PIL import Image
 
 from car.car_adapter import CarAdapter
-from config import load_config
+from config import MAX_THROTTLE_CEILING, load_config
 from .camera import Camera
 from .controller import GamepadController
 from .record import DriveControls, MomentarySteering, drive_limits
@@ -35,7 +35,17 @@ def parse_args():
         action="store_true",
         help="Capture images only; do not enable car motors.",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--max-throttle", type=float, default=None,
+        help="Cap throttle for this session below car.max_throttle "
+             "(default: car.max_throttle from config.yaml).",
+    )
+    args = parser.parse_args()
+    if args.max_throttle is not None and not 0 < args.max_throttle <= MAX_THROTTLE_CEILING:
+        parser.error(
+            f"--max-throttle must be greater than 0 and no more than {MAX_THROTTLE_CEILING}."
+        )
+    return args
 
 
 def label_for_button_press(
@@ -66,7 +76,7 @@ def main():
     cfg = load_config()
     camera_cfg = cfg.camera
     recording_cfg = cfg.recording
-    steering_limit, throttle_limit = drive_limits(cfg)
+    steering_limit, throttle_limit = drive_limits(cfg, args.max_throttle)
     output_dir = Path(args.output)
     class_dirs = {
         STOP_CLASS: output_dir / STOP_CLASS,

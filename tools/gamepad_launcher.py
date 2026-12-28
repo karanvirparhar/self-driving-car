@@ -32,8 +32,6 @@ def command_for_action(action):
             "driving.drive",
             "--model",
             "models/lane-following-model.pt",
-            "--max-throttle",
-            "0.05",
         ]
     raise ValueError(f"Unknown menu action: {action}")
 

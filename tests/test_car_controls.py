@@ -5,12 +5,14 @@ import unittest
 from unittest.mock import patch
 
 from car.car_adapter import CarAdapter
+from config import MAX_THROTTLE_CEILING
 from recording.camera import Camera
 from recording.controller import GamepadController
 from recording.record import (
     CarWatchdog,
     DriveControls,
     MomentarySteering,
+    drive_limits,
     parse_args,
 )
 from tools.calibrate_web import GamepadReader, HardwareSession
@@ -228,10 +230,36 @@ class RecordingWatchdogTests(unittest.TestCase):
             args = parse_args()
         self.assertFalse(args.dry_run)
         self.assertEqual(args.output, "data/manual-run")
+        self.assertIsNone(args.max_throttle)
 
         with patch("sys.argv", ["record.py", "--dry-run"]):
             args = parse_args()
         self.assertTrue(args.dry_run)
+
+    def test_record_cli_accepts_throttle_cap(self):
+        with patch("sys.argv", ["record.py", "--max-throttle", "0.2"]):
+            args = parse_args()
+        self.assertEqual(args.max_throttle, 0.2)
+
+        over = str(MAX_THROTTLE_CEILING + 0.01)
+        with patch("sys.argv", ["record.py", "--max-throttle", over]):
+            with self.assertRaises(SystemExit):
+                parse_args()
+
+    def test_drive_limits_use_config_caps_by_default(self):
+        cfg = types.SimpleNamespace(
+            car=types.SimpleNamespace(max_steering=0.7, max_throttle=0.5),
+        )
+        self.assertEqual(drive_limits(cfg), (0.7, 0.5))
+
+    def test_drive_limits_throttle_cap_can_only_lower(self):
+        cfg = types.SimpleNamespace(
+            car=types.SimpleNamespace(max_steering=0.7, max_throttle=0.5),
+        )
+        # Lowering is honored.
+        self.assertEqual(drive_limits(cfg, max_throttle=0.2), (0.7, 0.2))
+        # Raising above the config cap is ignored.
+        self.assertEqual(drive_limits(cfg, max_throttle=0.5), (0.7, 0.5))
 
     def test_watchdog_stops_car_when_control_updates_stall(self):
         class FakeCar:

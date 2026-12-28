@@ -108,7 +108,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(args.lane_model, "models/lane-following-model.pt")
         self.assertEqual(args.stop_model, "models/stop-sign-model.pt")
         self.assertFalse(args.dry_run)
-        self.assertEqual(args.max_throttle, 0.05)
+        self.assertEqual(args.max_throttle, 0.40)
 
     def test_dry_run_flag_disables_motors(self):
         with patch.object(sys, "argv", ["drive_stop_aware", "--dry-run"]):

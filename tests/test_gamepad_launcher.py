@@ -24,8 +24,6 @@ class GamepadLauncherTests(unittest.TestCase):
                 "driving.drive",
                 "--model",
                 "models/lane-following-model.pt",
-                "--max-throttle",
-                "0.05",
             ],
         )
 

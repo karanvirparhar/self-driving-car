@@ -8,7 +8,7 @@ Run it from the project root on the Raspberry Pi:
 python -m tools.gamepad_launcher
 ```
 
-Press **B** to start manual recording with motor control (`recording.record`), or **A** to start autonomous driving with `models/best.pt` and a 0.05 throttle cap. The default Xbox button indexes are B=1 and A=0. The mapping can be adjusted with `gamepad.menu_record_button` and `gamepad.menu_drive_button` in `config.local.yaml`. Keep the wheels lifted for initial motor tests and keep a physical way to disconnect power.
+Press **B** to start manual recording with motor control (`recording.record`), or **A** to start autonomous driving with `models/lane-following-model.pt` and the default 0.40 throttle cap. The default Xbox button indexes are B=1 and A=0. The mapping can be adjusted with `gamepad.menu_record_button` and `gamepad.menu_drive_button` in `config.local.yaml`. Keep the wheels lifted for initial motor tests and keep a physical way to disconnect power.
 
 ## Auto-start on reboot
 
