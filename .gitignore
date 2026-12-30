@@ -11,8 +11,10 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Models (large, generated)
-models/
+# Models (large, generated — but track the two deployed checkpoints)
+models/*
+!models/lane-following-model.pt
+!models/stop-sign-model.pt
 
 # Virtual environments
 .venv/
