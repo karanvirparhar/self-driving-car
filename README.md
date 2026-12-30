@@ -2,6 +2,16 @@
 
 This is an independent Python/PyTorch workflow. It does **not** use DonkeyCar.
 
+## Results
+
+**Step 1 — Lane following.** The behavioral-cloning model (`DrivingCNN`) trained on manual driving sessions steers and throttles the car around the track on its own:
+
+![Lane-following autonomous driving](assets/lane-following.gif)
+
+**Step 2 — Stop-sign awareness.** The same lane model now runs alongside a stop-sign classifier (`StopSignCNN`); the orchestrator's gates cut the throttle when a sign is confidently detected, hold for a moment, then resume — so the car stops at the sign and drives on:
+
+![Stop-sign aware autonomous driving](assets/stop-sign.gif)
+
 ## Hardware
 Target hardware is the Waveshare car kit (Raspberry Pi + CSI camera, PCA9685 steering output, and onboard TB6612FNG dual-motor H-bridge). The adapter uses the `robot-hat` PCA9685 API for those boards; it is specific to this kit's addresses and motor channels.
 
@@ -216,5 +226,5 @@ python -m driving.drive --model models/lane-following-model.pt --dry-run
 python -m driving.drive --model models/lane-following-model.pt --max-throttle 0.05
 ```
 
-## Design limitations / next improvements
+## Next improvements
 This is a safe, deliberately conservative starter, not a finished autonomous vehicle. Add a physical emergency stop, obstacle detection, session-level data review, and extensive low-speed testing before autonomous operation. Behavioral cloning can fail on situations absent from training data.
