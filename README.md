@@ -418,14 +418,6 @@ Store vehicle-specific calibration (PWM centers, limits) in `config.local.yaml`â
 
 ---
 
-## Design Philosophy
-
-Most autonomous vehicle stacks are monolithic and opaque. This project prioritizes **transparency over feature breadth** â€” every module is independently inspectable, the control logic is explicit, and the entire stack fits in a few thousand lines of readable Python.
-
-The gate-based architecture makes extension trivial: to add traffic-light recognition, lane-change logic, or speed-limit compliance, simply implement a new gate that consumes `PerceptionSnapshot` and emits a throttle cap. The arbitration logic remains unchanged.
-
----
-
 ## Key Files
 
 ```
