@@ -1,12 +1,12 @@
 # Self-Driving Car — Behavioral Cloning Pipeline
 
-Python/PyTorch pipeline for training and autonomouly driving an assesmbled waveshare car. 
+Python/PyTorch pipeline for training and autonomouly driving an assesmbled Waveshare car. 
 
 ## Hardware
 Target hardware is the Waveshare car kit (Raspberry Pi + CSI camera, PCA9685 steering output, and onboard TB6612FNG dual-motor H-bridge). The adapter uses the `robot-hat` PCA9685 API for those boards; it is specific to this kit's addresses and motor channels.
 
 ## Important hardware note
-The project deliberately ships with a **mock hardware adapter** for safe development. The `robot-hat` library must be installed and the steering calibration checked with `python -m tools.calibrate_pwm` before enabling motors. The Waveshare kit has no ESC: its two DC motors are driven by the onboard TB6612FNG H-bridge. Keep the drive wheels lifted during initial hardware tests, use the low configured throttle cap, and keep a physical way to disconnect power.
+The project containes a mock hardware adapter for safe development. The `robot-hat` library must be installed and the steering calibration checked with `python -m tools.calibrate_pwm` before enabling motors. The Waveshare kit has no ESC: its two DC motors are driven by the onboard TB6612FNG H-bridge. Keep the drive wheels lifted during initial hardware tests, use the low configured throttle cap, and keep a physical way to disconnect power.
 
 ## Workflow
 1. Install and test the project on a laptop or PC (training/data tools).
@@ -15,7 +15,7 @@ The project deliberately ships with a **mock hardware adapter** for safe develop
 4. Record manual driving sessions using `recording/record.py`.
 5. Copy sessions to your laptop or PC.
 6. Validate/split data, train with `training/train.py`, inspect with `training/evaluate.py`.
-7. Copy `models/lane-following-model.pt` and its config to the Pi.
+7. Copy `models/lane-following-model.pt` and `models/stop-sign-model.pt` to the Pi.
 8. Test inference first with `--dry-run` in any driving script; motor mode is the default, so verify the hardware adapter and safety checks before running without it.
 
 ## ONNX Runtime on Raspberry Pi
@@ -33,7 +33,7 @@ Motors are enabled by default; use `--dry-run` for mock controls. Keep the wheel
 
 ## Laptop or PC setup
 
-The training and data tools can be used on a laptop or PC; this Windows/PowerShell example is provided for Windows users. For other operating systems, create and activate a Python virtual environment using that platform's commands, then install compatible project dependencies.
+The training and data tools can be used on a laptop or PC; this Windows/PowerShell example is for Windows users. For other operating systems, create and activate a Python virtual environment using that platform's commands, then install compatible project dependencies.
 
 ```powershell
 py -3.11 -m venv .venv
@@ -153,9 +153,9 @@ The sensor is only opened in motor mode on a Raspberry Pi (RPi.GPIO); `--dry-run
 
 ```
                     ┌──────────────────────────────┐
-                    │           PERCEPTION          │
+                    │           PERCEPTION         │
                     │                              │
-   Camera ────────► │  Lane CNN (steering+throttle) │──┐
+   Camera ────────► │  Lane CNN (steering+throttle │──┐
    (CSI/USB)        │  Stop-sign CNN (stop prob)   │  │
    HC-SR04 ───────► │  Rangefinder (distance_cm)   │  │
    (GPIO)           └──────────────────────────────┘  │
@@ -181,24 +181,24 @@ The sensor is only opened in motor mode on a Raspberry Pi (RPi.GPIO); `--dry-run
                   ┌──────────────────────────┐
                   │      limit_throttle      │
                   │  lowest cap wins; gates  │
-                  │  can only REDUCE the    │
+                  │  can only REDUCE the     │
                   │  lane model's throttle   │
                   └────────────┬─────────────┘
                                │ final steering + throttled throttle
                                ▼
                   ┌──────────────────────────┐
                   │     ControlWatchdog      │── stalls ──► car.stop()
-                  │  (motors enabled only)    │
+                  │  (motors enabled only)   │
                   └────────────┬─────────────┘
                                ▼
                         ┌────────────┐
-                        │  CarAdapter │  steering servo + motors
+                        │  CarAdapter│  steering servo + motors
                         └────────────┘
 ```
 
 Key properties:
 - **Steering always comes from the lane model.** Gates only limit the throttle; they never steer.
-- **Gates can only slow the car down**, never speed it up — a faulty gate degrades to "car stops", never "car runs away".
+- **Gates can only slow the car down**, never speed it up.
 - **A missing sensor reading is never an obstacle**, and with `obstacle.enabled: false` the obstacle gate is not constructed at all.
 - **The watchdog is independent of everything above it** — if perception or gating stalls or crashes, the car stops.
 
@@ -213,7 +213,12 @@ Check the printed cycle time in dry-run first; in motor mode, an independent wat
 python -m driving.drive --model models/lane-following-model.pt --dry-run
 
 # Motor test (keep the wheels lifted for the first run):
-python -m driving.drive --model models/lane-following-model.pt --max-throttle 0.05
+python -m driving.drive --model models/lane-following-model.pt 
+```
+
+To also stop at stop signs, run the same model through `driving/drive_stop_aware.py` instead:
+```bash
+python -m driving.drive_stop_aware 
 ```
 
 ## Results
@@ -225,3 +230,11 @@ python -m driving.drive --model models/lane-following-model.pt --max-throttle 0.
 **Step 2 — Stop-sign awareness.** Next, I added a stop-sign classifier that works along side the lane-following model. The orchestrator's gates cut the throttle when a stop-sign is detected, hold it for a moment, and then resumes, so the car stops at the sign and drives on:
 
 ![Stop-sign aware autonomous driving](assets/stop-sign.gif)
+
+**Step 3 — Obstacle detection (incremental update).** Building on the stop-sign behavior, I added an HC-SR04 ultrasonic rangefinder. With the sensor wired (TRIG→GPIO23, ECHO→GPIO24 via 1k/2k divider) and `obstacle.enabled: true` in `config.local.yaml`, the orchestrator's obstacle gate now also cuts throttle at 40cm, creeps at 80cm, and overrides both the lane model and stop-sign gate — so the car stops for unexpected obstacles in addition to stop signs:
+
+```bash
+python -m driving.drive_stop_aware
+```
+
+(Requires `obstacle.enabled: true` in `config.local.yaml`; defaults to `false` so an unwired sensor never stops the car.)
